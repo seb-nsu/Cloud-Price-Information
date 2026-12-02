@@ -1,5 +1,16 @@
 # Changelog
 
+## Unveröffentlicht – 2026-11-27
+
+- **Startseite:** Anbieter als einklappbare Tabelle statt Karten. Sie ist aufgeklappt, wenn eine Freigabe, ein Fehler
+  oder ein fehlender Schlüssel Aufmerksamkeit braucht. Abgeschaltete Anbieter zeigen ein Kennzeichen, nie abgerufene
+  „Jetzt abrufen“.
+- **Neue Seite „Zugänge“:** `GCP_API_KEY` und `HCLOUD_TOKEN` in der Oberfläche eintragen, gespeichert in
+  `zugaenge.json` neben der Datenbank (siehe [docs/BETRIEB.md](docs/BETRIEB.md)).
+- **Bedienung:** Menüknopf auf schmalen Bildschirmen, CSV- und Excel-Export in einem Menü, „+ Szenario“ beschriftet.
+- **Start ohne Docker:** `start.bat` und `start.sh`; Name der Oberfläche „Cloud-Preise“.
+- **Tests:** 90 statt 88. Screenshots aus den Beispieldaten neu erzeugt.
+
 ## 2.1.0 – 2026-11-09
 
 - **CI:** GitHub Actions mit Tests (Python 3.11 bis 3.13) und Docker-Build samt Smoke-Test bei jedem Push.

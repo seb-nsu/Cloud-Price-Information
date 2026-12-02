@@ -1,5 +1,10 @@
 # Betrieb
 
+## Lokal ohne Docker
+
+`start.bat` (Windows) bzw. `./start.sh` (macOS/Linux) startet die App mit Python 3.11 oder neuer auf
+`127.0.0.1:8080` und öffnet den Browser, sobald `/health` antwortet. Weitere Pakete sind nicht nötig.
+
 ## Installation (Docker)
 
 ```bash
@@ -30,6 +35,11 @@ docker compose logs -f
 | `PV_WEBHOOK_URL` | Webhook für Benachrichtigungen |
 | `PV_SMTP_HOST`, `PV_SMTP_PORT`, `PV_SMTP_USER`, `PV_SMTP_PASSWORD`, `PV_MAIL_FROM`, `PV_MAIL_TO` | E-Mail-Benachrichtigung |
 | `PV_DB`, `PV_CONFIG`, `PV_HOST`, `PV_PORT` | Pfade, Bindung und Port |
+
+`GCP_API_KEY` und `HCLOUD_TOKEN` lassen sich statt als Umgebungsvariable auch in der Oberfläche unter
+**„Zugänge“** eintragen. Die Werte liegen dann in `zugaenge.json` neben der Datenbank (Dateirechte 600) und werden
+beim Start und nach dem Speichern geladen. Die Seite ist nur erreichbar, wenn der Zugangsschutz (`PV_USER`,
+`PV_PASSWORD`) aktiv ist oder der Aufruf vom selben Rechner kommt.
 
 ## Netzwerkfreigaben (ausgehend, HTTPS)
 
@@ -110,7 +120,8 @@ sqlite3 preise.db ".backup '/backup/preise.db'"
 ```
 
 Die Archiv-Aufbewahrung (`archiv_aufbewahrung_monate`, Standard 36) exportiert ältere Archiveinträge vor dem
-Löschen nach `/data/archiv-export/*.csv.gz`. Diese Dateien sollten mitgesichert werden.
+Löschen nach `/data/archiv-export/*.csv.gz`. Diese Dateien sollten mitgesichert werden, ebenso
+`/data/zugaenge.json`, wenn Schlüssel über die Seite „Zugänge“ eingetragen wurden.
 
 ## Monitoring
 
