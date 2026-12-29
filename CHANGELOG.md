@@ -1,5 +1,10 @@
 # Changelog
 
+## Unveröffentlicht – 2026-12-29
+
+- **Grundschutz:** Actions auf feste Commits gesetzt, Dependabot (monatlich, gebündelt) für Actions und das
+  Docker-Basisimage, Gitleaks über die ganze Historie in der CI (Programm mit Prüfsumme geladen).
+
 ## Unveröffentlicht – 2026-11-27
 
 - **Startseite:** Anbieter als einklappbare Tabelle statt Karten. Sie ist aufgeklappt, wenn eine Freigabe, ein Fehler

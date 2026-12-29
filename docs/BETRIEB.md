@@ -77,6 +77,14 @@ Der vollständige EZB-Kursverlauf seit 1999 lässt sich mit `python3 -m app kurs
 - **Tests** mit Python 3.11, 3.12 und 3.13: Syntaxprüfung, alle Unit-Tests, Erzeugung der Beispieldaten.
 - **Docker:** Image bauen, Container starten und prüfen, dass `/health` antwortet, ohne Anmeldung 401 kommt,
   die Startseite lädt und `/api/anbieter` gültiges JSON liefert.
+- **Gitleaks:** durchsucht die ganze Git-Historie nach Schlüsseln. Das Programm wird als Release-Archiv geladen und
+  gegen die im Workflow hinterlegte SHA-256-Prüfsumme geprüft. Bei einem Fund nennt das Log nur Datei, Commit und
+  Regel, nie den Wert. Dann den Schlüssel beim Anbieter tauschen; die Historie wird nicht umgeschrieben.
+
+Alle Actions sind auf einen festen Commit gesetzt, die Version steht als Kommentar dahinter. Neue Versionen schlägt
+Dependabot vor (`.github/dependabot.yml`): monatlich, je ein gebündelter PR für Actions und das Docker-Basisimage.
+Python-Pakete gibt es keine. Beim Anheben von Gitleaks Version und Prüfsumme gemeinsam ändern; die Prüfsumme steht
+in `gitleaks_<version>_checksums.txt` auf der Release-Seite.
 
 ## Reverse-Proxy
 
