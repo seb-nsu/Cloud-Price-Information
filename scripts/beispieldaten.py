@@ -51,14 +51,14 @@ def main(target: str) -> None:
                         [(date.fromordinal(start - i).isoformat(), round(1.085 + 0.03 * math.sin(i / 45), 4))
                          for i in range(0, 420) if date.fromordinal(start - i).weekday() < 5])
 
-    data = json.loads((FIX / "stackit_skus.json").read_text())
-    md = (FIX / "ionos_pricelist.md").read_text()
-    az_items = json.loads((FIX / "azure_items.json").read_text())["Items"]
-    aws_csv = (FIX / "aws_ec2.csv").read_text()
-    scw = json.loads((FIX / "scaleway_products.json").read_text())
-    hz_types = json.loads((FIX / "hetzner_server_types.json").read_text())
-    hz_pricing = json.loads((FIX / "hetzner_pricing.json").read_text())
-    ovh_cat = json.loads((FIX / "ovh_catalog.json").read_text())
+    data = json.loads((FIX / "stackit_skus.json").read_text(encoding="utf-8"))
+    md = (FIX / "ionos_pricelist.md").read_text(encoding="utf-8")
+    az_items = json.loads((FIX / "azure_items.json").read_text(encoding="utf-8"))["Items"]
+    aws_csv = (FIX / "aws_ec2.csv").read_text(encoding="utf-8")
+    scw = json.loads((FIX / "scaleway_products.json").read_text(encoding="utf-8"))
+    hz_types = json.loads((FIX / "hetzner_server_types.json").read_text(encoding="utf-8"))
+    hz_pricing = json.loads((FIX / "hetzner_pricing.json").read_text(encoding="utf-8"))
+    ovh_cat = json.loads((FIX / "ovh_catalog.json").read_text(encoding="utf-8"))
 
     def aws_fetch(cfg):
         _, recs = aws.parse_offer("AmazonEC2", "eu-central-1", io.StringIO(aws_csv),

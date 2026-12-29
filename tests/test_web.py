@@ -37,7 +37,7 @@ class Fake:
 
 
 def stackit_data():
-    return json.loads((FIX / "stackit_skus.json").read_text())
+    return json.loads((FIX / "stackit_skus.json").read_text(encoding="utf-8"))
 
 
 class JobTests(unittest.TestCase):
@@ -83,7 +83,7 @@ class JobTests(unittest.TestCase):
             self.assertEqual(self.t.rows("prices_archive"), [])
 
     def test_violation_requires_review_even_in_auto_mode(self):
-        self.t.cfg.write_text('[general]\nfreigabe = "bei_warnung"\n')
+        self.t.cfg.write_text('[general]\nfreigabe = "bei_warnung"\n', encoding="utf-8")
         data = stackit_data()
         with Fake("stackit", lambda cfg: FetchResult(stackit.parse(data, {})[0], scopes_ok={"alle"})):
             jobs.run_provider(self.t.db, "stackit")
@@ -94,7 +94,7 @@ class JobTests(unittest.TestCase):
             self.assertTrue(r["violations"])
 
     def test_config_error_is_logged(self):
-        self.t.cfg.write_text("[general\nkaputt")
+        self.t.cfg.write_text("[general\nkaputt", encoding="utf-8")
         r = jobs.run_provider(self.t.db, "stackit")
         self.assertEqual(r["status"], "error")
         self.assertIn("TOML", r["message"])
@@ -109,7 +109,7 @@ class JobTests(unittest.TestCase):
         self.assertEqual(self.t.rows("fetch_runs", "WHERE id=?", (rid,))[0]["status"], "error")
 
     def test_background_process(self):
-        md = (FIX / "ionos_pricelist.md").read_text()
+        md = (FIX / "ionos_pricelist.md").read_text(encoding="utf-8")
         with Fake("ionos", lambda cfg: FetchResult(ionos.parse(md), scopes_ok={"preisliste"})):
             self.assertEqual(jobs.start_background(self.t.db, ["ionos"]), ["ionos"])
             for _ in range(100):
@@ -164,7 +164,7 @@ class WebTests(unittest.TestCase):
         cls.fxp = mock.patch("app.jobs.fx.refresh", return_value="Kurse aktuell")
         cls.fxp.start()
         data = stackit_data()
-        md = (FIX / "ionos_pricelist.md").read_text()
+        md = (FIX / "ionos_pricelist.md").read_text(encoding="utf-8")
         with Fake("stackit", lambda cfg: FetchResult(stackit.parse(data, {})[0], scopes_ok={"alle"})), \
              Fake("ionos", lambda cfg: FetchResult(ionos.parse(md), scopes_ok={"preisliste"})):
             jobs.run_provider(cls.t.db, "stackit")
