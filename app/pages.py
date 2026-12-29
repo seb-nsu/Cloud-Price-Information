@@ -69,6 +69,20 @@ STATUS_LABELS = {"ok": "übernommen", "error": "Fehler", "skipped": "übersprung
                  "running": "läuft …", "verworfen": "verworfen"}
 
 
+def fetch_error_hint(msg: str) -> str:
+    """Bekannte technische Fehler in eine Handlungsempfehlung übersetzen (Originaltext bleibt im Tooltip)."""
+    m = msg.lower()
+    if "name resolution" in m or "urlerror" in m or "connection refused" in m or "network is unreachable" in m:
+        return t("Anbieter nicht erreichbar (Netzwerk oder Proxy). Später erneut abrufen.")
+    if "timed out" in m or "timeout" in m:
+        return t("Zeitüberschreitung beim Abruf. Später erneut abrufen.")
+    if "http error 401" in m or "http error 403" in m:
+        return t("Zugang abgelehnt. Schlüssel unter „Zugänge“ prüfen.")
+    if "http error 429" in m:
+        return t("Zu viele Anfragen beim Anbieter. In einigen Minuten erneut abrufen.")
+    return ""
+
+
 def status_badge(status: str, title: str = "") -> str:
     label = t(STATUS_LABELS.get(status, status))
     return f'<span class="badge b-{e(status)}" title="{e(title)}">{e(label)}</span>'
@@ -102,7 +116,9 @@ def page_prices(db: Database, params: dict, csrf: str, flash: str = "") -> bytes
             if "nicht gesetzt" in msg:  # fehlender Token: direkt zur Eingabe statt Verweis auf die Doku
                 detail = f'<a href="zugaenge">{t("Zugang fehlt – hier eintragen")} →</a>'
             else:
-                detail = e(msg[:160])
+                hint = fetch_error_hint(msg)
+                detail = (f'<span title="{e(msg[:1000])}">{e(hint)}</span>' if hint else
+                          f'<span title="{e(msg[:1000])}">{e(msg[:160])}{"…" if len(msg) > 160 else ""}</span>')
             attention = attention or last["status"] == "error" or "nicht gesetzt" in msg
         if last and last.get("format_alerts"):
             n_alerts = len(last["format_alerts"].splitlines())
@@ -147,7 +163,7 @@ def page_prices(db: Database, params: dict, csrf: str, flash: str = "") -> bytes
     rate_txt = (t("EZB-Referenzkurs {d}: 1 € = {r} USD", d=rate["rate_date"], r=fmt_price(rate["rate"], 4))
                 if rate else t("Noch keine EZB-Kurse geladen – USD-Preise ohne EUR-Umrechnung"))
     body.append(f"""<div class="row" style="justify-content:space-between;margin-bottom:10px">
-<div class="small"><span id="running" data-label="{t('Abruf läuft:')}"></span> <a href="kurse">{e(rate_txt)}</a></div>
+<div class="small"><span id="running" role="status" aria-live="polite" data-label="{t('Abruf läuft:')}" data-since="{t('seit {m} min')}"></span> <a href="kurse">{e(rate_txt)}</a></div>
 <form method="post" action="aktualisieren">{csrf_field(csrf)}<input type="hidden" name="provider" value="all">
 <button class="primary" data-run="all">{t("Alle Anbieter aktualisieren")}</button></form></div>""")
     body.append(providers_html)
@@ -628,8 +644,12 @@ def export_scenario_csv(db: Database, sid: int) -> bytes:
 
 
 def status_json(db: Database) -> bytes:
+    with db.connect() as con:
+        started = {r[0]: r[1] for r in con.execute(
+            "SELECT provider, MAX(started_at) FROM fetch_runs WHERE status='running' GROUP BY provider")}
     return json.dumps({"providers": {p["name"]: {"label": p["label"], "running": p["running"], "count": p["count"],
-                                                 "last_ok": p["last_ok"], "review": p["review"]}
+                                                 "last_ok": p["last_ok"], "review": p["review"],
+                                                 "started_at": started.get(p["name"]) if p["running"] else None}
                                      for p in provider_overview(db)}}).encode()
 
 

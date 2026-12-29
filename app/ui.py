@@ -193,7 +193,9 @@ details.menu>summary::-webkit-details-marker{display:none}
 details.menu>div{position:absolute;right:0;z-index:5;background:#fff;border:1px solid var(--line);border-radius:8px;
 padding:4px;display:flex;flex-direction:column;min-width:150px;box-shadow:0 4px 12px rgba(16,24,40,.08)}
 details.menu>div a{padding:6px 10px;text-decoration:none;color:var(--fg);border-radius:6px}details.menu>div a:hover{background:#f2f4f7}
-.navmenu{display:none}.provwrap{overflow-x:auto}
+.navmenu{display:none}.provwrap,.tblwrap{overflow-x:auto}
+/* UX-Prüfung 12/2026: Fehlerseite mit Rückweg, Laufzeit eines Abrufs */
+.errbox a,.empty a{margin-left:6px}.filters label,.filters input,.filters select{max-width:100%}#running .since{color:var(--muted)}
 .stack input[type=password]{font:inherit;width:100%;max-width:360px;padding:6px 8px;border:1px solid var(--line);border-radius:6px}
 @media (max-width:760px){header{flex-wrap:wrap;height:auto;padding:10px 16px;gap:12px}.mainnav{display:none}
 .navmenu{display:block;order:3;flex-basis:100%}.navmenu>summary{color:#fff;font-size:14px;list-style:none;cursor:pointer}
@@ -210,7 +212,11 @@ async function poll(){
     const running = Object.entries(s.providers).filter(([k,v])=>v.running).map(([k])=>k);
     document.querySelectorAll('[data-run]').forEach(b=>{b.disabled = running.includes(b.dataset.run) || (b.dataset.run==='all' && running.length>0)});
     const el = document.getElementById('running');
-    if(el){ el.textContent = running.length ? el.dataset.label + ' ' + running.map(k=>s.providers[k].label).join(', ') + ' …' : ''; }
+    if(el){
+      const mins = k => { const st = s.providers[k].started_at; if(!st) return ''; const m = Math.max(0, Math.round((Date.now() - Date.parse(st)) / 60000));
+        return ' (' + (el.dataset.since || 'seit {m} min').replace('{m}', m) + ')'; };
+      el.textContent = running.length ? el.dataset.label + ' ' + running.map(k=>s.providers[k].label + mins(k)).join(', ') + ' …' : '';
+    }
     if(window._wasRunning && running.length===0 && document.getElementById('running')){ location.reload(); return; }
     window._wasRunning = running.length>0;
     if(running.length) setTimeout(poll, 3000);
@@ -224,7 +230,20 @@ NAV = (("preise", "", "Aktuelle Preise"), ("vergleich", "vergleich", "Vergleich"
        ("protokoll", "protokoll", "Abrufprotokoll"), ("zugaenge", "zugaenge", "Zugänge"))
 
 
+def _wrap_tables(body: str) -> str:
+    """Jede Tabelle in einen seitlich scrollbaren Rahmen setzen (schmale Bildschirme, sehr lange Namen)."""
+    return body.replace("<table", '<div class="tblwrap"><table').replace("</table>", "</table></div>")
+
+
+def error_page(message: str, back: bool = True) -> str:
+    """Fehlerbox mit Rückweg; „Zurück“ nutzt den Browserverlauf, damit eingegebene Formularwerte erhalten bleiben."""
+    links = (f'<a href="javascript:history.back()">{t("Zurück (Eingaben bleiben erhalten)")}</a>' if back else "") + \
+            f'<a href="./">{t("Zur Startseite")}</a>'
+    return f'<div class="errbox" role="alert">{e(message)}{links}</div>'
+
+
 def layout(title: str, body: str, active: str = "", base: str = "/") -> bytes:
+    body = _wrap_tables(body)
     nav = "".join(f'<a href="{href or "./"}" class="{"on" if key == active else ""}">{t(label)}</a>'
                   for key, href, label in NAV)
     lang = get_lang()

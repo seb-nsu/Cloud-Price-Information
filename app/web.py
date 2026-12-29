@@ -20,7 +20,7 @@ from .db import Database, now_iso
 from .providers import PROVIDERS
 from .sync import renormalize_all
 from .i18n import t
-from .ui import layout
+from .ui import error_page, layout
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -253,7 +253,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._not_found()
         except Exception:
             log.exception("Fehler bei GET %s", self.path)
-            self._send(layout(t("Fehler"), f'<div class="empty">{t("Interner Fehler – siehe Server-Log.")}</div>', "",
+            self._send(layout(t("Fehler"), error_page(t("Interner Fehler – siehe Server-Log.")), "",
                               config.BASE_PATH), status=500)
 
     # -------------------------------------------------------------- POST
@@ -266,9 +266,10 @@ class Handler(BaseHTTPRequestHandler):
         form = {k: v[-1] for k, v in urllib.parse.parse_qs(self.rfile.read(length).decode("utf-8")).items()}
         # CSRF-Schutz über Token (funktioniert auch hinter Reverse-Proxys mit umgeschriebenem Host)
         if not hmac.compare_digest(form.get("csrf", ""), CSRF_TOKEN):
-            self._send(layout(t("Formular abgelaufen"), '<div class="empty">' + t(
-                "Das Formular ist abgelaufen (z. B. nach einem Neustart). Bitte Seite neu laden und erneut absenden.")
-                + '</div>', "", config.BASE_PATH), status=403)
+            # Erneut absenden nur für Formulare dieser Seite (Browser-Kopfzeile Sec-Fetch-Site), nie für fremde Seiten
+            same_site = self.headers.get("Sec-Fetch-Site", "") == "same-origin"
+            self._send(layout(t("Formular abgelaufen"), resubmit_form(parts, form, same_site), "", config.BASE_PATH),
+                       status=403)
             return
         db = self.db
         try:
@@ -345,13 +346,37 @@ class Handler(BaseHTTPRequestHandler):
                 self._not_found()
         except Exception:
             log.exception("Fehler bei POST %s", self.path)
-            self._send(layout(t("Fehler"), f'<div class="empty">{t("Interner Fehler – siehe Server-Log.")}</div>', "",
+            self._send(layout(t("Fehler"), error_page(t("Interner Fehler – siehe Server-Log.")), "",
                               config.BASE_PATH), status=500)
 
     def _create_scenario(self, name: str, note: str) -> int:
         with self.db.connect() as con:
             return con.execute("INSERT INTO scenarios (name, note, created_at) VALUES (?,?,?)",
                                (name[:120], note[:500], now_iso())).lastrowid
+
+
+def resubmit_form(parts: list[str], form: dict, same_site: bool = True) -> str:
+    """Abgelaufenes Formular (z. B. nach Neustart): eingegebene Werte mit neuem Token erneut absenden lassen.
+
+    Zugangsdaten (Seite „Zugänge“) werden nicht ins HTML zurückgeschrieben, sie müssen neu eingegeben werden.
+    """
+    from html import escape
+    msg = t("Das Formular ist abgelaufen (z. B. nach einem Neustart). Ihre Eingaben sind unten übernommen; "
+            "mit „Erneut absenden“ wird es mit einem neuen Sicherheitstoken abgeschickt.")
+    if parts == ["zugaenge"]:
+        return error_page(t("Das Formular ist abgelaufen (z. B. nach einem Neustart). Zugangsdaten werden aus "
+                            "Sicherheitsgründen nicht zwischengespeichert – bitte erneut eingeben."))
+    if not same_site:   # Herkunft unklar: Werte nur anzeigen, nicht mit gültigem Token absendbar machen
+        values = "".join(f"<li><code>{escape(k)}</code>: {escape(v)}</li>" for k, v in form.items() if k != "csrf")
+        return error_page(t("Das Formular ist abgelaufen (z. B. nach einem Neustart). Bitte Seite neu laden und "
+                            "erneut absenden.")) + (f'<p class="small">{t("Ihre Eingaben")}:</p><ul>{values}</ul>'
+                                                     if values else "")
+    action = "/".join(urllib.parse.quote(p) for p in parts)
+    hidden = "".join(f'<input type="hidden" name="{escape(k)}" value="{escape(v)}">'
+                     for k, v in form.items() if k != "csrf")
+    return (error_page(msg) + f'<form method="post" action="{escape(action)}">'
+            f'<input type="hidden" name="csrf" value="{escape(CSRF_TOKEN)}">{hidden}'
+            f'<button class="primary">{t("Erneut absenden")}</button></form>')
 
 
 def _num(v, default: float) -> float:

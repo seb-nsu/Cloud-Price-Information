@@ -88,6 +88,8 @@ PV_DB=data/beispiel/preise_beispiel.db python3 -m app serve
 | [docs/ANBIETER.md](docs/ANBIETER.md) | Quellen je Anbieter, Abrufumfang, bekannte Risiken, Prüfhinweise |
 | [docs/BETRIEB.md](docs/BETRIEB.md) | Installation, Konfiguration, CI, Reverse-Proxy, Sicherung, Monitoring, Benachrichtigung, Go-Live-Test |
 | [docs/API.md](docs/API.md) | Lesende JSON-API: Endpunkte, Felder, Beispiele |
+| [docs/KI-MODELLE.md](docs/KI-MODELLE.md) | KI-Modelle: Preisquellen, Zuordnung, Formatwächter, Export für FinOps-Werkzeuge |
+| [docs/UX-ZUSTAENDE.md](docs/UX-ZUSTAENDE.md) | Oberfläche in fünf Zuständen: Prüfung und Lückenliste |
 | [docs/REVIEW.md](docs/REVIEW.md) | Unabhängiges Review (Claude Fable) und Umsetzungsstand je Befund |
 | [CHANGELOG.md](CHANGELOG.md) | Versionshistorie |
 | [data/beispiel/](data/beispiel/) | Beispiel-Datenbank und CSV-Exporte (aus Testdaten, **nicht aktuell**) |
