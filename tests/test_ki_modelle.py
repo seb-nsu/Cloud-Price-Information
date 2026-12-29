@@ -79,7 +79,7 @@ class BedrockParseTests(unittest.TestCase):
 
 class ClassifyOtherProvidersTests(unittest.TestCase):
     def test_ionos_ai_model_hub(self):
-        recs = [r for r in ionos.parse((FIX / "ionos_pricelist.md").read_text()) if "Token" in r.unit]
+        recs = [r for r in ionos.parse((FIX / "ionos_pricelist.md").read_text(encoding="utf-8")) if "Token" in r.unit]
         self.assertEqual(len(recs), 4)
         got = {(c["modell"], c["art"]) for c in (cls(r, "ionos") for r in recs)}
         self.assertEqual(got, {("Qwen3.5-9B", "eingabe"), ("Qwen3.5-9B", "ausgabe"),
