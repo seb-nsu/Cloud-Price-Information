@@ -85,9 +85,10 @@ jobs:
           set -uo pipefail
           bericht="$RUNNER_TEMP/gitleaks-bericht.json"
           # --redact: kein Wert im Log; ohne -v gibt Gitleaks keine Fundstellen aus.
+          # Actions startet bash mit -e; der Status muss deshalb über || abgefangen werden.
+          status=0
           "$RUNNER_TEMP/gitleaks/gitleaks" git . --log-opts="--all" --redact --no-banner \
-            --log-level warn --report-format json --report-path "$bericht"
-          status=$?
+            --log-level warn --report-format json --report-path "$bericht" || status=$?
           if [ "$status" -eq 0 ]; then
             echo "Keine Funde."
             exit 0
