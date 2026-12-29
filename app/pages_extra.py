@@ -434,3 +434,92 @@ def export_scenario_xlsx(db: Database, sid: int) -> bytes | None:
 
 def json_bytes(data) -> bytes:
     return json.dumps(data, ensure_ascii=False, default=str).encode("utf-8")
+
+
+# ------------------------------------------------------------------ KI-Modelle
+KI_STUFEN = (("standard", "Standard"), ("global", "Global"), ("batch", "Batch"), ("flex", "Flex"),
+             ("priority", "Priorität"), ("alle", "Alle Stufen"))
+KI_SORT = (("eingabe", "Eingabe (günstigste zuerst)"), ("ausgabe", "Ausgabe (günstigste zuerst)"),
+           ("cache_lesen", "Cache lesen (günstigste zuerst)"), ("modell", "Hersteller und Modell"),
+           ("aenderung", "Zuletzt geändert"))
+
+
+def _ki_cell(cell: dict | None, variants: list[dict], provider: str) -> str:
+    if not cell:
+        return '<td class="num small">—</td>'
+    title = f'{fmt_price(cell["price"])} {cell["currency"]} / {cell["unit"]} · {cell["product"]}'
+    if variants:
+        title += " · " + t("weitere Varianten") + ": " + ", ".join(
+            f'{fmt_eur_fine(v["eur"])} ({v["product"]})' for v in variants[:5])
+    more = f' <span class="small">+{len(variants)}</span>' if variants else ""
+    href = f'verlauf{qs({"provider": provider, "key": cell["key"]})}'
+    return f'<td class="num"><a href="{e(href)}" title="{e(title)}">{fmt_eur_fine(cell["eur"])}</a>{more}</td>'
+
+
+def page_ki_models(db: Database, params: dict) -> bytes:
+    from . import ki_modelle
+    params = {**params}
+    params.setdefault("stufe", "standard")
+    res = ki_modelle.rows(db, params)
+    vendors = res["hersteller"]
+    f = ['<form class="filters" method="get" action="ki-modelle">', provider_select(params),
+         _select("hersteller", t("Hersteller"), [("", t("Alle"))] + [(v, v) for v in vendors]
+                 + ([(params["hersteller"], params["hersteller"])] if params.get("hersteller")
+                    and params["hersteller"] not in vendors else []), params),
+         _select("stufe", t("Stufe"), [(k, t(v)) for k, v in KI_STUFEN], params), souv_select(params),
+         f'<label>{t("Region enthält")}<input name="region" value="{e(params.get("region", ""))}" size="10"></label>'
+         f'<label>{t("Suche")}<input name="q" value="{e(params.get("q", ""))}" size="14" placeholder="{t("z. B. sonnet")}"></label>',
+         _select("sort", t("Sortierung"), [(k, t(v)) for k, v in KI_SORT], params),
+         f'<label class="check"><input type="checkbox" name="langer_kontext" value="1" '
+         f'{"checked" if params.get("langer_kontext") else ""}>{t("inkl. Preise für langen Kontext")}</label>'
+         f'<button class="primary">{t("Anzeigen")}</button>'
+         f'<a class="btn" href="ki-modelle.csv{qs(params)}">{t("CSV-Export")}</a></form>']
+    body = [f'<h1>{t("KI-Modelle")}</h1>',
+            f'<p class="small">{t("Listenpreise je 1 Mio. Token in EUR (netto, EZB-Kurs), getrennt nach Eingabe, Ausgabe und Zwischenspeicher (Cache lesen/schreiben). Nur On-Demand. Ein Klick auf einen Preis zeigt seinen Verlauf.")}</p>',
+            "".join(f)]
+    if res["nicht_zugeordnet"]:
+        body.append(f'<div class="warnbox">{t("{n} Token-Preise ließen sich keiner Tokenart zuordnen und fehlen in der Tabelle (siehe Aktuelle Preise, Einheit „1 Mio. Token“).", n=fmt_int(res["nicht_zugeordnet"]))}</div>')
+    if not res["items"]:
+        with db.connect() as con:
+            any_tokens = con.execute("SELECT 1 FROM prices_current WHERE unit_norm=? LIMIT 1",
+                                     (ki_modelle.U_TOKENS,)).fetchone()
+        if any_tokens:
+            body.append(f'<div class="empty">{t("Keine Modelle passen zu diesen Filtern.")} '
+                        f'<a href="ki-modelle">{t("Filter zurücksetzen")}</a></div>')
+        else:
+            body.append(f'<div class="empty">{t("Noch keine Token-Preise vorhanden. Token-Preise liefern AWS (Bedrock), Scaleway (Generative APIs) und IONOS (AI Model Hub). Abruf auf der Startseite starten; das Ergebnis erscheint nach der Freigabe.")} '
+                        f'<a href="./">{t("Zur Startseite")}</a></div>')
+        return layout(t("KI-Modelle"), "".join(body), "ki", config.BASE_PATH)
+    page = int_param(params, "seite", 1)
+    size = 100
+    items = res["items"][(page - 1) * size:page * size]
+    body.append(f'<p class="small">{t("{n} Modellzeilen (je Anbieter, Region und Stufe).", n=fmt_int(res["n"]))}</p>'
+                '<div class="provwrap"><table>'
+                f'<tr><th>{t("Modell")}</th><th>{t("Anbieter")}</th><th>{t("Region")}</th><th>{t("Datenhoheit")}</th>'
+                f'<th>{t("Stufe")}</th><th>{t("Eingabe")}</th><th>{t("Ausgabe")}</th><th>{t("Cache lesen")}</th>'
+                f'<th>{t("Cache schreiben")}</th><th>{t("Stand")}</th><th>{t("Änderungen")}</th></tr>')
+    for r in items:
+        tier = t(ki_modelle.STUFE_LABEL.get(r["stufe"], r["stufe"])) + (f' · {t("langer Kontext")}' if r["langer_kontext"] else "")
+        cells = "".join(_ki_cell(r["preise"].get(a), r["varianten"].get(a, []), r["provider"]) for a in ki_modelle.ARTEN)
+        body.append(f'<tr><td><b>{e(r["modell"])}</b><br><span class="small">{e(r["hersteller"] or "—")}</span></td>'
+                    f'<td>{e(plabel(r["provider"]))}</td><td>{e(r["region"])}</td><td>{souv_badge(r["souv"])}</td>'
+                    f'<td class="small">{e(tier)}</td>{cells}<td class="small">{fmt_dt(r["stand"])}</td>'
+                    f'<td class="num small">{fmt_int(r["n_changes"]) if r["n_changes"] else "—"}</td></tr>')
+    body.append("</table></div>")
+    from .ui import pager
+    body.append(pager(params, page, res["n"], size, "ki-modelle"))
+    changes = ki_modelle.recent_changes(db)
+    if changes:
+        body.append(f'<h2>{t("Letzte Änderungen bei Token-Preisen")}</h2><table><tr><th>{t("Zeitpunkt")}</th>'
+                    f'<th>{t("Anbieter")}</th><th>{t("Modell")}</th><th>{t("Tokenart")}</th><th>{t("Region")}</th>'
+                    f'<th>{t("Alt")}</th><th>{t("Neu")}</th><th>{t("Grund")}</th></tr>')
+        for c in changes:
+            new = f'{fmt_price(c["new_price"])} {e(c["currency"])}' if c["new_price"] is not None else "—"
+            href = f'verlauf{qs({"provider": c["provider"], "key": c["key"]})}'
+            body.append(f'<tr><td class="small">{fmt_dt(c["valid_to"])}</td><td>{e(plabel(c["provider"]))}</td>'
+                        f'<td><a href="{e(href)}">{e(c["modell"] or c["product"])}</a></td>'
+                        f'<td class="small">{e(t(ki_modelle.ART_LABEL.get(c["art"], c["art"] or "—")))}</td>'
+                        f'<td>{e(c["region"])}</td><td class="num">{fmt_price(c["price"])} {e(c["currency"])}</td>'
+                        f'<td class="num">{new}</td><td class="small">{e(t(c["reason"]))}</td></tr>')
+        body.append("</table>")
+    return layout(t("KI-Modelle"), "".join(body), "ki", config.BASE_PATH)

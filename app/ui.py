@@ -219,7 +219,7 @@ async function poll(){
 poll();
 """
 
-NAV = (("preise", "", "Aktuelle Preise"), ("vergleich", "vergleich", "Vergleich"),
+NAV = (("preise", "", "Aktuelle Preise"), ("vergleich", "vergleich", "Vergleich"), ("ki", "ki-modelle", "KI-Modelle"),
        ("szenarien", "szenarien", "Szenarien"), ("bericht", "bericht", "Bericht"), ("archiv", "archiv", "Archiv"),
        ("protokoll", "protokoll", "Abrufprotokoll"), ("zugaenge", "zugaenge", "Zugänge"))
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 from typing import TextIO
 
 from ..http_util import open_stream
@@ -26,7 +27,13 @@ RDS_FAMILIES = {"Database Instance", "Database Storage", "Storage Snapshot",
 INSTANCE_FAMILIES = {"Compute Instance", "Compute Instance (bare metal)"}
 
 SERVICE_CATEGORY = {"AmazonEC2": "Compute", "AmazonS3": "Storage",
-                    "AmazonEKS": "Kubernetes", "AmazonRDS": "Datenbank"}
+                    "AmazonEKS": "Kubernetes", "AmazonRDS": "Datenbank",
+                    # KI-Modelle: Bedrock (Amazon und Partner) und Bedrock-Modelle über den Marketplace
+                    # (u. a. Anthropic, OpenAI); Preise je 1K bzw. 1M Token
+                    "AmazonBedrock": "KI", "AmazonBedrockFoundationModels": "KI"}
+BEDROCK_SERVICES = {"AmazonBedrock", "AmazonBedrockFoundationModels"}
+BEDROCK_HINTS = (("global", r"global"), ("batch", r"batch"), ("flex", r"flex"), ("priority", r"priority"),
+                 ("long context", r"long[_-]?ctx"), ("Cache 1 h", r"_1h_|-1h-"), ("Cache 30 min", r"_30m_|-30m-"))
 FAMILY_CATEGORY = {"Storage": "Storage", "Storage Snapshot": "Storage",
                    "System Operation": "Storage", "Provisioned Throughput": "Storage",
                    "Data Transfer": "Netzwerk", "IP Address": "Netzwerk", "NAT Gateway": "Netzwerk"}
@@ -36,7 +43,10 @@ ALIASES = {"Usage Type": ("usageType", "Usage Type"), "Operation": ("operation",
 ATTR_COLS = ("SKU", "RateCode", "Instance Type", "vCPU", "Memory", "Operating System",
              "Database Engine", "Usage Type", "Volume API Name", "Storage Class", "EffectiveDate",
              "PriceDescription", "Deployment Option", "License Model", "GPU",
-             "LeaseContractLength", "PurchaseOption", "OfferingClass", "Unit")
+             "LeaseContractLength", "PurchaseOption", "OfferingClass", "Unit",
+             # Bedrock
+             "Model", "Provider", "Inference Type", "Feature", "Feature Type", "Token Type", "service_tier",
+             "serviceName")
 
 
 def read_offer_csv(fh: TextIO) -> tuple[dict[str, str], list[str], "csv._reader"]:
@@ -97,6 +107,16 @@ def _to_record(service: str, region: str, c: _Cols, row: list[str]) -> PriceReco
     if family in INSTANCE_FAMILIES:
         product = " · ".join(x for x in (g("Instance Type"), g("Operating System"),
                                          f"{g('vCPU')} vCPU / {g('Memory')}" if g("vCPU") else "") if x)
+    elif service in BEDROCK_SERVICES:
+        kind = g("Inference Type") or g("Feature Type") or g("Feature") or g("Unit")
+        tier = g("service_tier")
+        product = " · ".join(x for x in (g("Model") or g("Titan Model") or g("serviceName"), kind,
+                                         tier if tier and tier.lower() not in kind.lower() else "") if x)
+        # Varianten, die nur im Usage Type stehen (z. B. „…-cross-region-global“, „…_1h_…“, „…long_ctx…“)
+        usage = g("Usage Type").lower()
+        hints = [h for h, rx in BEDROCK_HINTS if re.search(rx, usage) and h.lower() not in product.lower()]
+        if hints:
+            product += " · " + " · ".join(hints)
     elif family == "Database Instance":
         product = " · ".join(x for x in (g("Instance Type"), g("Database Engine"),
                                          g("Deployment Option"), g("License Model")) if x)
@@ -115,7 +135,8 @@ def _to_record(service: str, region: str, c: _Cols, row: list[str]) -> PriceReco
     attrs = {k: g(k) for k in ATTR_COLS if g(k)}
     return PriceRecord(
         key=f"{g('SKU')}|{g('RateCode')}",
-        category=FAMILY_CATEGORY.get(family, SERVICE_CATEGORY.get(service, "Sonstiges")),
+        category=(SERVICE_CATEGORY[service] if service in BEDROCK_SERVICES
+                  else FAMILY_CATEGORY.get(family, SERVICE_CATEGORY.get(service, "Sonstiges"))),
         service=f"{service} · {family}" if family else service,
         product=product,
         region=g("Region Code") or region,

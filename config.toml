@@ -87,7 +87,8 @@ savings_plan = false                              # true: Savings-Plan-Preise (1
 [providers.aws]
 enabled = true
 regions = ["eu-central-1"]                        # Frankfurt; z. B. zusätzlich "eu-west-1"
-services = ["AmazonEC2", "AmazonS3", "AmazonEKS", "AmazonRDS"]
+services = ["AmazonEC2", "AmazonS3", "AmazonEKS", "AmazonRDS",
+            "AmazonBedrock", "AmazonBedrockFoundationModels"]   # Bedrock: KI-Modelle je Token
 term_types = ["OnDemand"]                         # zusätzlich möglich: "Reserved" (sehr viele Einträge)
 ec2_operating_systems = ["Linux", "Windows", "RHEL", "SUSE"]
 

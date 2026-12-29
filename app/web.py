@@ -202,6 +202,12 @@ class Handler(BaseHTTPRequestHandler):
             elif len(parts) == 2 and parts[0] == "vergleich":
                 body = pages_extra.page_compare_kind(db, parts[1], params)
                 self._send(body) if body else self._not_found()
+            elif parts == ["ki-modelle"]:
+                self._send(pages_extra.page_ki_models(db, params))
+            elif parts == ["ki-modelle.csv"]:
+                from . import ki_modelle
+                self._send(ki_modelle.export_csv(db, params), "text/csv; charset=utf-8",
+                           headers={"Content-Disposition": 'attachment; filename="ki_modelle.csv"'})
             elif parts == ["bericht"]:
                 self._send(pages_extra.page_report(db, params))
             elif parts == ["bericht.pdf"]:
