@@ -1,0 +1,4 @@
+# Geprüfte Fehlalarme von Gitleaks. Format: <commit>:<datei>:<regel>:<zeile>
+# Nur einzelne Funde eintragen, nie ganze Dateien oder Regeln.
+# Feldname "token_type" in Testdaten (Scaleway), kein Schlüssel. Freigegeben 2026-12-29.
+923673ec39dee37e3dd8c381134bbcfddc1729f8:tests/test_ki_modelle.py:generic-api-key:89

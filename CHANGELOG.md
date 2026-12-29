@@ -11,6 +11,8 @@
   Abruffehler, abgelaufene Formulare behalten die Eingaben, Fehlerseite mit Rückweg
   (siehe [docs/UX-ZUSTAENDE.md](docs/UX-ZUSTAENDE.md)).
 - **Tests:** 112 statt 90.
+- **Grundschutz:** Actions auf feste Commits gesetzt, Dependabot (monatlich, gebündelt) für Actions und das
+  Docker-Basisimage, Gitleaks über die ganze Historie in der CI (Programm mit Prüfsumme geladen).
 
 ## Unveröffentlicht – 2026-11-27
 

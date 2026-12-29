@@ -17,8 +17,10 @@ jobs:
       matrix:
         python: ["3.11", "3.12", "3.13"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: ${{ matrix.python }}
       - name: Syntaxprüfung
@@ -33,7 +35,9 @@ jobs:
     runs-on: ubuntu-latest
     needs: tests
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: Image bauen
         run: docker build -t preisverwaltung:ci .
       - name: Container starten und /health prüfen
@@ -53,3 +57,54 @@ jobs:
       - name: Container-Log
         if: always()
         run: docker logs pv || true
+
+  gitleaks:
+    name: Geheimnis-Suche (Gitleaks, ganze Historie)
+    runs-on: ubuntu-latest
+    env:
+      # Version und Prüfsumme gehören zusammen: beim Anheben beide ändern
+      # (Prüfsumme aus gitleaks_<version>_checksums.txt der Release-Seite).
+      GITLEAKS_VERSION: "8.30.1"
+      GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0          # ganze Historie, nicht nur der letzte Commit
+          persist-credentials: false
+      - name: Gitleaks laden und Prüfsumme prüfen
+        run: |
+          set -euo pipefail
+          archiv="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSLo "$RUNNER_TEMP/$archiv" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$archiv"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$archiv" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/gitleaks"
+          tar -xzf "$RUNNER_TEMP/$archiv" -C "$RUNNER_TEMP/gitleaks" gitleaks
+      - name: Historie durchsuchen (meldet nur Datei und Commit)
+        run: |
+          set -uo pipefail
+          bericht="$RUNNER_TEMP/gitleaks-bericht.json"
+          # --redact: kein Wert im Log; ohne -v gibt Gitleaks keine Fundstellen aus.
+          # Actions startet bash mit -e; der Status muss deshalb über || abgefangen werden.
+          status=0
+          "$RUNNER_TEMP/gitleaks/gitleaks" git . --log-opts="--all" --redact --no-banner \
+            --log-level warn --report-format json --report-path "$bericht" || status=$?
+          if [ "$status" -eq 0 ]; then
+            echo "Keine Funde."
+            exit 0
+          fi
+          if [ ! -s "$bericht" ]; then
+            echo "Gitleaks ist mit Status $status ohne Bericht beendet."
+            exit "$status"
+          fi
+          # Nur Datei, Commit und Regel ausgeben, nie Secret oder Match.
+          python3 - "$bericht" <<'PY'
+          import json, sys
+          funde = json.load(open(sys.argv[1], encoding="utf-8"))
+          print(f"::error::Gitleaks: {len(funde)} Fund(e). Wert wird nicht angezeigt; Historie nicht umschreiben, Schlüssel tauschen.")
+          for f in funde:
+              print(f"Datei: {f.get('File')}  Commit: {f.get('Commit')}  Regel: {f.get('RuleID')}  Zeile: {f.get('StartLine')}")
+              print(f"  Eintrag für .gitleaksignore, falls Fehlalarm: {f.get('Fingerprint')}")
+          PY
+          rm -f "$bericht"
+          exit 1
