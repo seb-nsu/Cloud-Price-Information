@@ -9,6 +9,8 @@ Vor der Übernahme wird das Profil mit dem des letzten übernommenen Abrufs verg
 * deutlich weniger Einheiten lassen sich normieren bzw. VM-Größen erkennen
 * viele unbekannte Einheiten tauchen auf
 * Pflichtfelder eines Anbieters fehlen (siehe REQUIRED)
+* KI-Modelle: eine Tokenart (Eingabe, Ausgabe, Cache) bricht ein oder verschwindet, oder viele Token-Preise
+  lassen sich keiner Tokenart mehr zuordnen (siehe app/ki_modelle.py)
 
 Konfiguration in config.toml ([general]):
     formatwaechter = "freigabe"   # Auffälligkeit -> Vorschau mit manueller Freigabe (Standard)
@@ -23,7 +25,7 @@ from collections import Counter
 
 from .db import Database, now_iso
 from .models import FetchResult
-from .normalize import normalize_unit
+from .normalize import U_TOKENS, normalize_unit
 
 # Felder, die je Anbieter (bzw. Kategorie) in Datensätzen vorhanden sein sollten
 REQUIRED: dict[str, dict[str, tuple[str, ...]]] = {
@@ -37,6 +39,9 @@ REQUIRED: dict[str, dict[str, tuple[str, ...]]] = {
     "hetzner": {"Compute": ("cores", "memory")},
     "ovh": {"*": ("planCode",)},
 }
+# Pflichtfelder für Token-Preise (Produktgruppe KI-Modelle)
+REQUIRED_KI: dict[str, tuple[str, ...]] = {"aws": ("Model", "Inference Type")}
+KI_UNCLEAR = 0.2         # Anteil nicht zuordenbarer Token-Preise, ab dem gewarnt wird
 MIN_BASE = 10            # Bereiche/Kategorien mit weniger Preisen werden nicht bewertet
 FIELD_WAS = 0.9          # Feld kam bisher in >= 90 % der Datensätze vor …
 FIELD_NOW = 0.5          # … und jetzt in < 50 %
@@ -50,13 +55,25 @@ def profile(provider: str, result: FetchResult) -> dict:
     units: Counter = Counter()
     norm_ok = 0
     vm_like = 0
+    ki_arten: Counter = Counter()
+    ki_fields: Counter = Counter()
+    ki_n = ki_tok = 0
+    from .ki_modelle import classify   # spät importieren (ki_modelle nutzt db/normalize)
     for r in recs:
         keys = [k for k, v in (r.attributes or {}).items() if v not in (None, "")]
         fields.update(keys)
         fields_by_cat.setdefault(r.category, Counter()).update(keys)
         units[r.unit] += 1
-        if normalize_unit(r.unit)[0]:
+        unit_norm = normalize_unit(r.unit)[0]
+        if unit_norm:
             norm_ok += 1
+        if unit_norm == U_TOKENS:
+            ki_tok += 1
+            ki_fields.update(keys)
+            c = classify(provider, r.service, r.product, r.unit, unit_norm, r.attributes or {})
+            if c:
+                ki_n += 1
+                ki_arten[c["art"] or "unklar"] += 1
         if r.category == "Compute":
             vm_like += 1
     cats = Counter(r.category for r in recs)
@@ -70,6 +87,8 @@ def profile(provider: str, result: FetchResult) -> dict:
         "norm_ratio": round(norm_ok / n, 4),
         "currencies": dict(Counter(r.currency for r in recs)),
         "scopes_failed": sorted(result.scopes_failed),
+        "ki": {"n": ki_n, "n_token": ki_tok, "arten": dict(ki_arten),
+               "fields": {k: round(v / ki_tok, 4) for k, v in ki_fields.items()} if ki_tok else {}},
     }
 
 
@@ -86,8 +105,25 @@ def compare(provider: str, old: dict | None, new: dict, drop: float = 0.3) -> li
             if share.get(f, 0) < FIELD_NOW:
                 where = "allen Datensätzen" if cat == "*" else f"Kategorie {cat}"
                 alerts.append(f"Pflichtfeld „{f}“ fehlt in {int((1 - share.get(f, 0)) * 100)} % der {where}.")
+    ki = new.get("ki") or {}
+    if ki.get("n_token", 0) >= MIN_BASE:
+        for f in REQUIRED_KI.get(provider, ()):
+            share = ki.get("fields", {}).get(f, 0)
+            if share < FIELD_NOW:
+                alerts.append(f"KI-Modelle: Pflichtfeld „{f}“ fehlt in {int((1 - share) * 100)} % der Token-Preise.")
+    if ki.get("n", 0) >= MIN_BASE:
+        unclear = ki.get("arten", {}).get("unklar", 0) / ki["n"]
+        if unclear > KI_UNCLEAR:
+            alerts.append(f"KI-Modelle: {unclear:.0%} der Token-Preise lassen sich keiner Tokenart "
+                          f"(Eingabe, Ausgabe, Cache) zuordnen – Bezeichnungen geändert?".replace("%", " %"))
     if not old or not old.get("n"):
         return alerts
+    old_ki = old.get("ki") or {}
+    for art, cnt in (old_ki.get("arten") or {}).items():
+        now = (ki.get("arten") or {}).get(art, 0)
+        if art != "unklar" and cnt >= 3 and now < cnt * (1 - drop):
+            alerts.append(f"KI-Modelle: {now} statt bisher {cnt} Preise der Tokenart „{art}“ "
+                          f"({(now / cnt - 1) * 100:+.0f} %).")
     for f, was in old.get("fields", {}).items():
         now = new["fields"].get(f, 0)
         if was >= FIELD_WAS and now < FIELD_NOW and new["n"] >= MIN_BASE:

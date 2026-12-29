@@ -9,7 +9,7 @@
 |---|---|---|---|---|
 | STACKIT | `https://pim.api.stackit.cloud/v1/skus` (PIM-API, öffentlich) | `alle` | EUR | **gering**: echter Datenausschnitt getestet |
 | Azure | `https://prices.azure.com/api/retail/prices` (Retail Prices API) | Dienst/Region/Preistyp | EUR (Orientierungswert, Abrechnungsbasis USD) | gering bis mittel |
-| AWS | Price List Bulk API, regionale CSV je Dienst | Dienst/Region | USD | gering bis mittel: große Dateien |
+| AWS | Price List Bulk API, regionale CSV je Dienst (inkl. Bedrock für KI-Modelle) | Dienst/Region | USD | gering bis mittel: große Dateien; Bedrock live geprüft |
 | Google | Cloud Billing Catalog API (API-Key) | Dienst | EUR | gering, aber **API-Key nötig** |
 | IONOS | Preisliste auf docs.ionos.com als Markdown | `preisliste` | EUR | **mittel**: es gibt keine API, die App liest die Dokumentationsseite aus |
 | Open Telekom Cloud | Price Calculator API | Dienst/Region | EUR | **mittel bis hoch**: nur knapp dokumentiert |
@@ -43,6 +43,11 @@
 - EC2 berücksichtigt geteilte Tenancy, aktive Kapazität, keine vorinstallierte Software, die konfigurierten
   Betriebssysteme und auch Bare-Metal-Instanzen.
 - Spaltennamen, die sich zwischen Dateiversionen unterscheiden, werden über Aliase aufgelöst (`usageType` ↔ `Usage Type`).
+- **KI-Modelle (Bedrock):** Die Dienste `AmazonBedrock` (Amazon und Partner-Modelle) und
+  `AmazonBedrockFoundationModels` (u. a. Anthropic und OpenAI über den Marketplace) liefern Preise je 1K bzw. 1M
+  Token, Kategorie „KI“. Varianten, die nur im Usage Type stehen (global, batch, Cache 1 h, langer Kontext),
+  werden an den Produktnamen angehängt. Live geprüft am 29.12.2026, Test mit echtem Ausschnitt
+  (`tests/fixtures/aws_bedrock*.csv`). Auswertung siehe [KI-MODELLE.md](KI-MODELLE.md).
 - Die EC2-Datei für eine Region umfasst mehrere hundert MB. Der Abruf läuft deshalb in einem eigenen Prozess und
   braucht einige Minuten.
 
