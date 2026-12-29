@@ -104,6 +104,7 @@ jobs:
           print(f"::error::Gitleaks: {len(funde)} Fund(e). Wert wird nicht angezeigt; Historie nicht umschreiben, Schlüssel tauschen.")
           for f in funde:
               print(f"Datei: {f.get('File')}  Commit: {f.get('Commit')}  Regel: {f.get('RuleID')}  Zeile: {f.get('StartLine')}")
+              print(f"  Eintrag für .gitleaksignore, falls Fehlalarm: {f.get('Fingerprint')}")
           PY
           rm -f "$bericht"
           exit 1
