@@ -29,6 +29,9 @@ ENDPOINTS = {
     "/api/vergleich": "VM-Vergleich: vcpu, ram, os, region, top, gpu, souv",
     "/api/vergleich/<art>": "Kategorie-Vergleich (speicher, traffic, kubernetes, datenbanken): provider, typ, klasse, "
                             "engine, region, q, top, souv, stufe, kostenlos, vcpu, ram",
+    "/api/ki-modelle": "Produktgruppe KI-Modelle: EUR je 1 Mio. Token je Tokenart (eingabe, ausgabe, cache_lesen, "
+                        "cache_schreiben); Filter provider, hersteller, stufe (standard, global, batch, flex, priority, "
+                        "alle), region, q, souv, langer_kontext; format=lang liefert eine Zeile je Tokenart (Export)",
     "/api/rabatte": "Reservierung/Commitments/Savings Plans vs. On-Demand: provider, category, price_type, souv, min, q",
     "/api/bericht": "Preisänderungs-Bericht: zeitraum (2026-10, 2026-Q4, 2026), provider, category, top",
     "/api/szenarien": "Liste der Szenarien",
@@ -122,6 +125,13 @@ def handle(db: Database, parts: list[str], params: dict) -> tuple[int, object]:
         if not kind:
             return 404, {"error": "unbekannte Vergleichsart", "arten": list(compare.KINDS)}
         return 200, compare.compare_category(db, kind, params)
+    if head == "ki-modelle" and len(parts) == 1:
+        from . import ki_modelle
+        if params.get("format") == "lang":
+            items = ki_modelle.export_rows(db, params)
+            return 200, {"schema": "cloud-preise.ki-modelle.v1", "einheit": "EUR je 1 Mio. Token",
+                         "spalten": list(ki_modelle.EXPORT_COLUMNS), "total": len(items), "items": items}
+        return 200, ki_modelle.rows(db, params)
     if head == "rabatte":
         limit, offset = _limit(params)
         rows = compare.commitments(db, params)

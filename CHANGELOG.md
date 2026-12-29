@@ -2,6 +2,15 @@
 
 ## Unveröffentlicht – 2026-12-29
 
+- **KI-Modelle:** neue Seite mit Preisen je 1 Mio. Token für Eingabe, Ausgabe und Zwischenspeicher, je Anbieter,
+  Region und Stufe, mit Verlauf und CSV-Export; JSON unter `/api/ki-modelle` (siehe [docs/KI-MODELLE.md](docs/KI-MODELLE.md)).
+- **AWS:** Bedrock (`AmazonBedrock`, `AmazonBedrockFoundationModels`) als Quelle für Modellpreise, in `config.toml`
+  eingeschaltet.
+- **Formatwächter:** meldet eingebrochene Tokenarten, nicht zuordenbare Token-Preise und fehlende Bedrock-Felder.
+- **Oberfläche:** Tabellen scrollen auf schmalen Bildschirmen seitlich, Abruf-Hinweis mit Laufzeit, verständliche
+  Abruffehler, abgelaufene Formulare behalten die Eingaben, Fehlerseite mit Rückweg
+  (siehe [docs/UX-ZUSTAENDE.md](docs/UX-ZUSTAENDE.md)).
+- **Tests:** 112 statt 90.
 - **Grundschutz:** Actions auf feste Commits gesetzt, Dependabot (monatlich, gebündelt) für Actions und das
   Docker-Basisimage, Gitleaks über die ganze Historie in der CI (Programm mit Prüfsumme geladen).
 

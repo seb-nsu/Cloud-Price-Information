@@ -28,6 +28,7 @@ Anbieter.
 | `/api/verlauf` | `provider`, `key` | Preisverlauf; je Punkt auch `price_eur_damals` (EUR zum Kurs am Gültigkeitsbeginn) |
 | `/api/vergleich` | `vcpu`, `ram`, `os`, `region`, `top`, `gpu`, `souv` | VM-Vergleich, günstigste Optionen je Anbieter in €/Monat |
 | `/api/vergleich/<art>` | `art` = `speicher`, `traffic`, `kubernetes`, `datenbanken`; Filter `provider`, `typ`, `klasse`, `engine`, `region`, `q`, `top`, `souv`, `stufe`, `kostenlos`, `vcpu`, `ram` | Kategorie-Vergleich |
+| `/api/ki-modelle` | `provider`, `hersteller`, `stufe` (standard, global, batch, flex, priority, alle), `region`, `q`, `souv`, `langer_kontext`, `format=lang` | KI-Modelle: EUR je 1 Mio. Token je Tokenart (eingabe, ausgabe, cache_lesen, cache_schreiben); `format=lang` liefert eine Zeile je Tokenart für den Export, siehe [KI-MODELLE.md](KI-MODELLE.md) |
 | `/api/rabatte` | `provider`, `category`, `price_type`, `souv`, `min`, `q` | Reservierung, Commitments und Savings Plans gegenüber On-Demand mit Ersparnis in % und Break-even |
 | `/api/bericht` | `zeitraum` (`2026-10`, `2026-Q4`, `2026`), `provider`, `category`, `top` | Preisänderungs-Bericht mit Top-Erhöhungen und -Senkungen |
 | `/api/szenarien` | – | Liste der Szenarien |
