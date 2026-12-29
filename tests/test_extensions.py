@@ -26,7 +26,7 @@ NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 def load(name):
-    return json.loads((FIX / name).read_text())
+    return json.loads((FIX / name).read_text(encoding="utf-8"))
 
 
 def azure_records():
@@ -34,7 +34,7 @@ def azure_records():
 
 
 def aws_records():
-    _, recs = aws.parse_offer("AmazonEC2", "eu-central-1", io.StringIO((FIX / "aws_ec2.csv").read_text()),
+    _, recs = aws.parse_offer("AmazonEC2", "eu-central-1", io.StringIO((FIX / "aws_ec2.csv").read_text(encoding="utf-8")),
                               {"term_types": ["OnDemand", "Reserved"]})
     return recs
 
@@ -393,7 +393,7 @@ class I18nTests(unittest.TestCase):
         from app.i18n_en import EN
         missing = set()
         for f in pathlib.Path("app").glob("*.py"):
-            for node in ast.walk(ast.parse(f.read_text())):
+            for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
                 if (isinstance(node, ast.Call) and getattr(node.func, "id", None) == "t" and node.args
                         and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)):
                     if node.args[0].value not in EN:

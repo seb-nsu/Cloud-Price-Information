@@ -20,7 +20,7 @@ from .helpers import FIX
 # ------------------------------------------------------------------ STACKIT
 class StackitTests(unittest.TestCase):
     def setUp(self):
-        self.data = json.loads((FIX / "stackit_skus.json").read_text())
+        self.data = json.loads((FIX / "stackit_skus.json").read_text(encoding="utf-8"))
 
     def test_parse_real_snapshot(self):
         recs, _ = stackit.parse(self.data, {})
@@ -45,7 +45,7 @@ class StackitTests(unittest.TestCase):
 # ------------------------------------------------------------------ IONOS
 class IonosTests(unittest.TestCase):
     def setUp(self):
-        self.md = (FIX / "ionos_pricelist.md").read_text()
+        self.md = (FIX / "ionos_pricelist.md").read_text(encoding="utf-8")
         self.recs = ionos.parse(self.md)
         self.by = {r.product: r for r in self.recs}
 
