@@ -545,7 +545,7 @@ def page_scenario(db: Database, sid: int, csrf: str, errors: dict | None = None,
         proj = analysis.projection(lines, s["months"], s["growth_pct"])
         body.append(f'<h2>{t("Hochrechnung")}</h2>{_errors(s_err)}<form class="filters" method="post" action="szenario/{sid}/einstellungen">'
                     f'{csrf_field(csrf)}<label>{t("Laufzeit (Monate)")}<input {_field("months", s["months"], s_err, s_form)} size="4"></label>'
-                    f'<label>{t("Wachstum je Monat (%)")}<input {_field("growth_pct", f'{s["growth_pct"]:g}', s_err, s_form)} size="5"></label>'
+                    f'<label>{t("Wachstum je Monat (%)")}<input {_field("growth_pct", format(s["growth_pct"], "g"), s_err, s_form)} size="5"></label>'
                     f'<button>{t("Übernehmen")}</button><span class="small">{t("Gilt für alle Positionen ohne eigenen Wert. Stückzahlen (VMs, Cluster) werden aufgerundet.")}</span></form>')
         months = proj["months"]
         series = {t("Variante {v}", v=v): [(m, val) for m, val in zip(months, p["monthly"])]
@@ -580,7 +580,7 @@ def page_scenario(db: Database, sid: int, csrf: str, errors: dict | None = None,
                 f'<td>{e(p.get("region", ""))}</td>'
                 # Meldung über dem Feld: darunter läge sie auf schmalen Bildschirmen außerhalb der Ansicht
                 f'<td>{_errors(i_err, "fielderr")}<form method="post" action="szenario/{sid}/position/{it["id"]}/aendern" class="row" style="gap:4px">'
-                f'{csrf_field(csrf)}<input {_field("quantity", f'{it["quantity"]:g}', i_err, i_form)} size="6" title="{t("Menge")}">'
+                f'{csrf_field(csrf)}<input {_field("quantity", format(it["quantity"], "g"), i_err, i_form)} size="6" title="{t("Menge")}">'
                 f'<input {_field("growth_pct", growth, i_err, i_form)} size="4" placeholder="{s["growth_pct"]:g}" '
                 f'title="{t("Wachstum %/Monat (leer = Szenario-Standard)")}"><button title="{t("Speichern")}">✓</button></form></td>'
                 f'<td class="num">{fmt_price(p.get("price"))} {e(p.get("currency", ""))}<br><span class="small">{e(p.get("unit", ""))}</span></td>'
