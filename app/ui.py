@@ -7,6 +7,7 @@ from datetime import datetime
 from html import escape
 
 from .i18n import get_lang, t
+from .number_input import is_ambiguous, parse_number, readings
 
 try:
     from zoneinfo import ZoneInfo
@@ -110,10 +111,24 @@ def int_param(params: dict, name: str, default: int = 1, lo: int = 1, hi: int = 
 
 def float_param(params: dict, name: str, default: float) -> float:
     try:
-        v = float(str(params.get(name, default)).replace(",", "."))
+        v = parse_number(params.get(name, default))
         return v if math.isfinite(v) and v >= 0 else default
     except (TypeError, ValueError):
         return default
+
+
+def ambiguous_message(label: str, raw: str) -> str:
+    """Hinweis zu „2.000“ mit den eindeutigen Schreibweisen in der Anzeigesprache."""
+    ways = [_num(w) for w in readings(raw)]
+    if len(ways) == 1:
+        return t("„{f}“: „{v}“ bitte ohne Tausenderzeichen schreiben: {a}.", f=label, v=raw, a=ways[0])
+    return t("„{f}“: „{v}“ ist nicht eindeutig. Bitte {a} oder {b} schreiben.", f=label, v=raw, a=ways[0], b=ways[1])
+
+
+def ambiguous_errors(params: dict, labels: dict[str, str]) -> dict[str, str]:
+    """Feld -> Meldung für alle mehrdeutigen Zahlen in Filterfeldern oder API-Parametern."""
+    return {name: ambiguous_message(label, params[name].strip()) for name, label in labels.items()
+            if is_ambiguous(params.get(name))}
 
 
 def pager(params: dict, page: int, total: int, size: int = PAGE_SIZE, path: str = "") -> str:

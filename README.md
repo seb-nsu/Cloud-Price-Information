@@ -100,7 +100,7 @@ PV_DB=data/beispiel/preise_beispiel.db python3 -m app serve
 python3 -m unittest discover -s tests -t .
 ```
 
-Die 119 Tests laufen ohne Netzwerk, auch in der CI bei jedem Push. Abgedeckt sind:
+Die 122 Tests laufen ohne Netzwerk, auch in der CI bei jedem Push. Abgedeckt sind:
 
 - Abgleich und Schutzregeln
 - Teilausfälle und Umbenennungen

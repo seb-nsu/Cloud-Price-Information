@@ -6,7 +6,10 @@
   anderswo bleiben Filtereingaben erhalten. Datenbank-Migration auf Version 4 (läuft beim Start von selbst).
 - **Szenarien:** ungültige Zahlen, unbekannte Preise und gelöschte Szenarien werden gemeldet statt still ersetzt oder
   übergangen; die Eingaben bleiben stehen (siehe [docs/UX-ZUSTAENDE.md](docs/UX-ZUSTAENDE.md)).
-- **Tests:** 119 statt 112.
+- **Zahlen:** „2.000“ wird nicht mehr als 2 gelesen, sondern mit Hinweis abgelehnt, weil es auch 2000 heißen kann. Gilt für
+  Szenarien, Vergleichsfilter und die API-Parameter (dort Status 400). Große und sehr genaue Werte werden im Formular
+  nicht mehr gerundet vorbelegt.
+- **Tests:** 122 statt 112.
 
 ## Unveröffentlicht – 2026-12-29
 

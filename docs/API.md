@@ -47,4 +47,8 @@ curl -su admin:passwort 'https://preise.example.com/api/vergleich?vcpu=4&ram=16&
 curl -su admin:passwort 'https://preise.example.com/api/bericht?zeitraum=2026-Q4&top=20'
 ```
 
+Zahlen in Parametern dürfen Punkt oder Komma als Dezimalzeichen haben. Mehrdeutige Werte wie `2.000` oder `2,000` (2 oder
+2000?) liefern Status 400; eindeutig sind `2000`, `2.0` und bei drei Nachkommastellen `1.1250`. Zahlen in den Antworten
+sind unverändert echte JSON-Zahlen.
+
 Fehler liefern einen passenden HTTP-Status mit `{"error": "…"}`, zum Beispiel 404 für einen unbekannten Endpunkt.

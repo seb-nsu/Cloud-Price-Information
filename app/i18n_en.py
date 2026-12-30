@@ -249,6 +249,10 @@ EN.update({
     'Bitte wählen': 'Please choose',
     '„{f}“: bitte eine ganze Zahl eingeben.': '“{f}”: please enter a whole number.',
     '„{f}“: bitte eine Zahl eingeben, zum Beispiel 2,5.': '“{f}”: please enter a number, for example 2.5.',
+    '„{f}“: „{v}“ ist nicht eindeutig. Bitte {a} oder {b} schreiben.':
+        '“{f}”: “{v}” is ambiguous. Please enter {a} or {b}.',
+    '„{f}“: „{v}“ bitte ohne Tausenderzeichen schreiben: {a}.':
+        '“{f}”: please enter “{v}” without thousands separators: {a}.',
     '„{f}“: der Wert darf nicht kleiner als {lo} sein.': '“{f}”: the value must not be less than {lo}.',
     '„{f}“: der Wert muss zwischen {lo} und {hi} liegen.': '“{f}”: the value must be between {lo} and {hi}.',
     'Zurück (Eingaben bleiben erhalten)': 'Back (your input is kept)',

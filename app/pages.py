@@ -11,7 +11,8 @@ from .i18n import t
 from .models import CATEGORIES, PRICE_TYPES
 from .providers import PROVIDERS
 from .sovereignty import Classifier
-from .ui import (PAGE_SIZE, best_label, csrf_field, e, float_param, fmt_alt, fmt_dt, fmt_eur, fmt_eur_fine, fmt_int, fmt_money, fmt_pct,
+from .number_input import input_text
+from .ui import (PAGE_SIZE, ambiguous_errors, best_label, csrf_field, e, float_param, fmt_alt, fmt_dt, fmt_eur, fmt_eur_fine, fmt_int, fmt_money, fmt_pct,
                  fmt_price, int_param, layout, line_chart, pager, qs, run_hint, souv_badge)
 
 
@@ -434,14 +435,17 @@ def page_history(db: Database, params: dict) -> bytes:
 # ------------------------------------------------------------------ Vergleich
 def page_compare(db: Database, params: dict) -> bytes:
     from .pages_extra import alt_cells, alt_headers, compare_tabs, souv_select
-    vcpu = float_param(params, "vcpu", 2)
-    ram = float_param(params, "ram", 8)
-    gpu = float_param(params, "gpu", 0)
+    errors = ambiguous_errors(params, {"vcpu": "vCPU", "ram": t("RAM (GB)"), "gpu": "GPU", "top": t("Treffer je Anbieter")})
+    clean = {k: v for k, v in params.items() if k not in errors}
+    vcpu = float_param(clean, "vcpu", 2)
+    ram = float_param(clean, "ram", 8)
+    gpu = float_param(clean, "gpu", 0)
     os_ = params.get("os", "linux") if params.get("os", "linux") in ("linux", "windows", "linux-lizenz", "") else "linux"
     region = params.get("region", "")
     souv = params.get("souv", "")
     top = int_param(params, "top", 3, 1, 20)
-    res = analysis.compare_vms(db, vcpu, ram, os_, top, region, gpu, souv)
+    res = {} if errors else analysis.compare_vms(db, vcpu, ram, os_, top, region, gpu, souv)
+    shown = {"vcpu": input_text(vcpu), "ram": input_text(ram), "top": top, **{k: params[k] for k in errors}}
     rate = fx.rates_info(db)
     rates, curs = fx.get_rates(db), fx.display_currencies()
     os_opts = "".join(f'<option value="{v}" {"selected" if os_ == v else ""}>{lbl}</option>' for v, lbl in
@@ -452,13 +456,15 @@ def page_compare(db: Database, params: dict) -> bytes:
                         (4, t("mind. 4 GPUs")), (8, t("mind. 8 GPUs"))))
     body = [f'<h1>{t("Vergleich")}: {t("VMs")}</h1>', compare_tabs("vergleich"),
             f'<p class="small">{t("Günstigste On-Demand-Optionen je Anbieter mit mindestens der gewünschten Ausstattung, normiert auf EUR pro Monat (730 h Dauerbetrieb, netto). USD-Preise mit EZB-Referenzkurs {d} umgerechnet. Komponentenpreise (Google, IONOS) werden aus Preis je vCPU und je GB RAM zusammengesetzt. Azure-Ausstattung laut Größentabelle (D, E, F, L, B, M und GPU-Serien N).", d=e(rate["rate_date"]) if rate else t("(noch nicht geladen)"))}</p>',
-            f"""<form class="filters" method="get" action="vergleich">
-<label>vCPU<input name="vcpu" value="{vcpu:g}" size="4"></label><label>{t("RAM (GB)")}<input name="ram" value="{ram:g}" size="4"></label>
+            _errors(errors), f"""<form class="filters" method="get" action="vergleich">
+<label>vCPU<input {_field("vcpu", shown["vcpu"], errors, None)} size="4"></label><label>{t("RAM (GB)")}<input {_field("ram", shown["ram"], errors, None)} size="4"></label>
 <label>{t("Betriebssystem")}<select name="os">{os_opts}</select></label>
 <label>GPU<select name="gpu">{gpu_opts}</select></label>
 {souv_select(params)}
 <label>{t("Region enthält")}<input name="region" value="{e(region)}" placeholder="{t('z. B. eu, germany, frankfurt')}"></label>
-<label>{t("Treffer je Anbieter")}<input name="top" value="{top}" size="3"></label><button class="primary">{t("Vergleichen")}</button></form>"""]
+<label>{t("Treffer je Anbieter")}<input {_field("top", shown["top"], errors, None)} size="3"></label><button class="primary">{t("Vergleichen")}</button></form>"""]
+    if errors:
+        return layout(t("Vergleich"), "".join(body), "vergleich", config.BASE_PATH)
     if not res:
         body.append(f'<div class="empty">{t("Keine passenden Compute-Preise gefunden. Sind die Anbieter schon abgerufen?")}</div>')
         return layout(t("Vergleich"), "".join(body), "vergleich", config.BASE_PATH)
@@ -545,7 +551,7 @@ def page_scenario(db: Database, sid: int, csrf: str, errors: dict | None = None,
         proj = analysis.projection(lines, s["months"], s["growth_pct"])
         body.append(f'<h2>{t("Hochrechnung")}</h2>{_errors(s_err)}<form class="filters" method="post" action="szenario/{sid}/einstellungen">'
                     f'{csrf_field(csrf)}<label>{t("Laufzeit (Monate)")}<input {_field("months", s["months"], s_err, s_form)} size="4"></label>'
-                    f'<label>{t("Wachstum je Monat (%)")}<input {_field("growth_pct", format(s["growth_pct"], "g"), s_err, s_form)} size="5"></label>'
+                    f'<label>{t("Wachstum je Monat (%)")}<input {_field("growth_pct", input_text(s["growth_pct"]), s_err, s_form)} size="5"></label>'
                     f'<button>{t("Übernehmen")}</button><span class="small">{t("Gilt für alle Positionen ohne eigenen Wert. Stückzahlen (VMs, Cluster) werden aufgerundet.")}</span></form>')
         months = proj["months"]
         series = {t("Variante {v}", v=v): [(m, val) for m, val in zip(months, p["monthly"])]
@@ -572,7 +578,7 @@ def page_scenario(db: Database, sid: int, csrf: str, errors: dict | None = None,
             it, p = ln["item"], ln["price"] or {}
             status = (f'<span class="badge b-ok">{t("aktuell")}</span>' if ln["status"] == "aktuell"
                       else f'<span class="badge b-error">{e(t(ln["status"]))}</span>')
-            growth = "" if it["growth_pct"] is None else f'{it["growth_pct"]:g}'
+            growth = "" if it["growth_pct"] is None else input_text(it["growth_pct"])
             i_err, i_form = (errors, form) if it["id"] == item else ({}, None)
             body.append(
                 f'<tr><td>{e(it["variant"])}</td><td>{e(plabel(it["provider"]))}</td>'
@@ -580,8 +586,8 @@ def page_scenario(db: Database, sid: int, csrf: str, errors: dict | None = None,
                 f'<td>{e(p.get("region", ""))}</td>'
                 # Meldung über dem Feld: darunter läge sie auf schmalen Bildschirmen außerhalb der Ansicht
                 f'<td>{_errors(i_err, "fielderr")}<form method="post" action="szenario/{sid}/position/{it["id"]}/aendern" class="row" style="gap:4px">'
-                f'{csrf_field(csrf)}<input {_field("quantity", format(it["quantity"], "g"), i_err, i_form)} size="6" title="{t("Menge")}">'
-                f'<input {_field("growth_pct", growth, i_err, i_form)} size="4" placeholder="{s["growth_pct"]:g}" '
+                f'{csrf_field(csrf)}<input {_field("quantity", input_text(it["quantity"]), i_err, i_form)} size="6" title="{t("Menge")}">'
+                f'<input {_field("growth_pct", growth, i_err, i_form)} size="4" placeholder="{input_text(s["growth_pct"])}" '
                 f'title="{t("Wachstum %/Monat (leer = Szenario-Standard)")}"><button title="{t("Speichern")}">✓</button></form></td>'
                 f'<td class="num">{fmt_price(p.get("price"))} {e(p.get("currency", ""))}<br><span class="small">{e(p.get("unit", ""))}</span></td>'
                 f'<td class="num"><b>{fmt_eur(ln.get("eur_month"))}</b></td><td class="small">{e(ln.get("calc", ""))}</td>'

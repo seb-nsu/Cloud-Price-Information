@@ -21,7 +21,8 @@ from .db import Database, now_iso
 from .providers import PROVIDERS
 from .sync import renormalize_all
 from .i18n import t
-from .ui import error_page, layout
+from .number_input import AmbiguousNumber, parse_number
+from .ui import ambiguous_errors, ambiguous_message, error_page, layout
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -206,6 +207,10 @@ class Handler(BaseHTTPRequestHandler):
             elif parts == ["vergleich", "rabatte"]:
                 self._send(pages_extra.page_commitments(db, params))
             elif parts == ["vergleich", "rabatte.xlsx"]:
+                bad = ambiguous_errors(params, {"min": t("Ersparnis mind. (%)")})
+                if bad:
+                    self._send(layout(t("Fehler"), error_page(bad["min"]), "vergleich", config.BASE_PATH), status=400)
+                    return
                 self._download(pages_extra.export_commitments_xlsx(db, params), XLSX, "rabatte.xlsx")
             elif len(parts) == 2 and parts[0] == "vergleich":
                 body = pages_extra.page_compare_kind(db, parts[1], params)
@@ -417,7 +422,10 @@ def _check(form: dict, name: str, label: str, errors: dict, lo: float, hi: float
     if optional and not raw:
         return None
     try:
-        x = float(raw.replace(",", "."))
+        x = parse_number(raw)
+    except AmbiguousNumber:
+        errors[name] = ambiguous_message(label, raw)
+        return None
     except ValueError:
         x = math.nan
     if not math.isfinite(x) or (whole and x != int(x)):

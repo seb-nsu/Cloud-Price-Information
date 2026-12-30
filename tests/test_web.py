@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import os
 import json
+import re
 import threading
 import time
 import unittest
@@ -321,6 +322,54 @@ class WebTests(unittest.TestCase):
         page = self.req(f"/szenario/{sid}/position/99999/aendern", {**csrf, "quantity": "1"}, expect=400)
         self.assertIn("Diese Position gibt es nicht mehr", page)
         self.req("/szenario/99999/einstellungen", {**csrf, "months": "3", "growth_pct": "x"}, expect=404)
+
+    def test_ambiguous_numbers_are_rejected_everywhere(self):
+        sid, form = self._scenario()
+        item = self.t.rows("scenario_items")[-1]["id"]
+        before = self.t.rows("scenarios"), self.t.rows("scenario_items")
+        csrf = {"csrf": web.CSRF_TOKEN}
+        page = self.req("/szenario-hinzufuegen", {**form, "quantity": "2.000", "note": "bleibt"}, expect=400)
+        self.assertIn("„Menge“: „2.000“ ist nicht eindeutig. Bitte 2000 oder 2,0 schreiben.", page)
+        self.assertIn('value="2.000" aria-invalid="true" aria-describedby="formfehler" autofocus', page)
+        self.assertIn('value="bleibt"', page)
+        page = self.req("/szenario-hinzufuegen", {**form, "quantity": "1.234.567", "growth_pct": "2,000"}, expect=400)
+        self.assertIn("„1.234.567“ bitte ohne Tausenderzeichen schreiben: 1234567.", page)
+        self.assertIn("„2,000“ ist nicht eindeutig", page)
+        self.req(f"/szenario/{sid}/einstellungen", {**csrf, "months": "12.000", "growth_pct": "3"}, expect=400)
+        self.req(f"/szenario/{sid}/einstellungen", {**csrf, "months": "12", "growth_pct": "-1.125"}, expect=400)
+        self.req(f"/szenario/{sid}/position/{item}/aendern", {**csrf, "quantity": "2,000"}, expect=400)
+        self.assertEqual((self.t.rows("scenarios"), self.t.rows("scenario_items")), before)      # nichts gespeichert
+        for path, field in (("/vergleich", "ram"), ("/vergleich", "top"), ("/vergleich/datenbanken", "vcpu"),
+                            ("/vergleich/speicher", "top"), ("/vergleich/rabatte", "min")):
+            page = self.req(f"{path}?{field}=2.000")
+            self.assertIn("ist nicht eindeutig", page, path)
+            self.assertIn(f'name="{field}" value="2.000" aria-invalid="true"', page, path)
+        self.assertIn("ist nicht eindeutig", self.req("/vergleich/rabatte.xlsx?min=2.000", expect=400))
+        for path in ("vergleich?vcpu=2.000", "vergleich/datenbanken?ram=2,000", "rabatte?min=2.000",
+                     f"szenario/{sid}?wachstum=2.000", "preise?limit=2.000"):
+            self.assertIn("ist nicht eindeutig", json.loads(self.req(f"/api/{path}", expect=400))["error"], path)
+
+    def test_shown_numbers_can_be_saved_again(self):
+        """Was die Seite selbst vorbelegt, darf sie beim Speichern nie ablehnen oder runden."""
+        sid, _ = self._scenario()
+        item = self.t.rows("scenario_items")[-1]["id"]
+        for quantity, growth in ((1.125, 2.375), (0.125, -1.125), (2000.0, 0.0), (1234567.0, 12.0), (1234.567, 0.0625),
+                                 (0.0000001, 100.0)):
+            with self.t.db.connect() as con:
+                con.execute("UPDATE scenarios SET growth_pct=? WHERE id=?", (growth, sid))
+                con.execute("UPDATE scenario_items SET quantity=?, growth_pct=? WHERE id=?", (quantity, growth, item))
+            before = self.t.rows("scenarios"), self.t.rows("scenario_items")
+            page = self.req(f"/szenario/{sid}")
+            months, *shown = (re.search(f'name="{n}" value="([^"]*)"', page[page.index(anchor):]).group(1) for n, anchor in
+                              (("months", "/einstellungen"), ("growth_pct", "/einstellungen"),
+                               ("quantity", f"/position/{item}/aendern"), ("growth_pct", f"/position/{item}/aendern")))
+            csrf = {"csrf": web.CSRF_TOKEN}
+            self.req(f"/szenario/{sid}/einstellungen", {**csrf, "months": months, "growth_pct": shown[0]})
+            self.req(f"/szenario/{sid}/position/{item}/aendern", {**csrf, "quantity": shown[1], "growth_pct": shown[2]})
+            self.assertEqual((self.t.rows("scenarios"), self.t.rows("scenario_items")), before, shown)
+            self.assertEqual(json.loads(self.req(f"/api/szenario/{sid}"))["scenario"]["growth_pct"], growth)
+        page = self.req("/vergleich?ram=1.1250")
+        self.assertIn('name="ram" value="1.1250"', page)                 # nicht „1.125“, das wäre beim nächsten Mal mehrdeutig
 
     def test_auth_and_health(self):
         with mock.patch.object(config, "AUTH_USER", "admin"), mock.patch.object(config, "AUTH_PASSWORD", "pw"):

@@ -9,8 +9,9 @@ from unittest import mock
 from app import i18n, jobs, pages, web
 from app.db import now_iso
 from app.models import FetchResult, ScopeCollector
+from app.number_input import AmbiguousNumber, parse_number
 from app.providers import PROVIDERS, aws, azure, otc
-from app.ui import error_page, layout
+from app.ui import ambiguous_message, error_page, layout
 
 from .helpers import TempDB, rec
 
@@ -119,6 +120,23 @@ class UxStateTests(unittest.TestCase):
             self.assertNotIn('id="running"', html)
             self.assertIn("running.length===0 && home){ location.reload()", html)   # Neuladen nur auf der Startseite
         self.assertIn('data-scope="section {n} of {m}"', english)
+
+    def test_number_notation(self):
+        for raw in ("2.000", "2,000", "-2.000", "1.234.567", "12,345", " 999.999 "):
+            with self.assertRaises(AmbiguousNumber, msg=raw):
+                parse_number(raw)
+        for raw, value in (("2.5", 2.5), ("2,5", 2.5), ("0.125", 0.125), ("0,125", 0.125), ("2000", 2000), ("2,0", 2), ("2.0000", 2),
+                           ("1234.567", 1234.567), (1.125, 1.125), (2, 2)):    # echte Zahlen (JSON, Datenbank) bleiben
+            self.assertEqual(parse_number(raw), value, raw)
+        with self.assertRaises(ValueError):
+            parse_number("1.234,56")
+        self.assertIn("Bitte 1125 oder 1,1250 schreiben", ambiguous_message("Menge", "1.125"))
+        i18n.set_lang("en")
+        try:
+            self.assertEqual(ambiguous_message("Quantity", "2,000"), "“Quantity”: “2,000” is ambiguous. Please enter 2000 or 2.0.")
+            self.assertIn("without thousands separators: 1234567", ambiguous_message("Quantity", "1,234,567"))
+        finally:
+            i18n.set_lang("de")
 
     def test_tables_scroll_instead_of_widening_page(self):
         html = layout("x", "<table><tr><td>a</td></tr></table>").decode()

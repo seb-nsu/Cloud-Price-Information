@@ -13,7 +13,7 @@ from .i18n import t
 from .models import CATEGORIES, PRICE_TYPES
 from .pdf import Report
 from .providers import PROVIDERS
-from .ui import (_num, best_label, csrf_field, e, fmt_dt, fmt_eur, fmt_eur_fine, fmt_int, fmt_money, fmt_pct, fmt_price, int_param, layout,
+from .ui import (_num, ambiguous_errors, best_label, csrf_field, e, fmt_dt, fmt_eur, fmt_eur_fine, fmt_int, fmt_money, fmt_pct, fmt_price, int_param, layout,
                  line_chart, qs, souv_badge, tabs)
 
 
@@ -61,7 +61,9 @@ def page_compare_kind(db: Database, slug: str, params: dict) -> bytes | None:
     kind = compare.KINDS.get(slug)
     if not kind:
         return None
-    res = compare.compare_category(db, kind, params)
+    from .pages import _errors, _field
+    errors = ambiguous_errors(params, {"vcpu": t("vCPU mind."), "ram": t("RAM mind. (GB)"), "top": t("Treffer je Anbieter")})
+    res = {"providers": {}} if errors else compare.compare_category(db, kind, params)
     rates, curs = alt_currencies(db)
     unit = {"GB-Monat": t("€/GB-Monat"), "GB": t("€/GB"), "Monat": t("€/Monat")}.get(kind.unit_norm, "€")
     f = [f'<form class="filters" method="get" action="vergleich/{slug}">', provider_select(params)]
@@ -73,19 +75,22 @@ def page_compare_kind(db: Database, slug: str, params: dict) -> bytes | None:
     if kind.engines:
         f.append(_select("engine", t("Datenbank"), [("", t("Alle"))] + [(k, lbl) for k, lbl, _ in kind.engines], params))
     if kind.sizing:
-        f.append(f'<label>{t("vCPU mind.")}<input name="vcpu" value="{e(params.get("vcpu", ""))}" size="4"></label>'
-                 f'<label>{t("RAM mind. (GB)")}<input name="ram" value="{e(params.get("ram", ""))}" size="4"></label>')
+        f.append(f'<label>{t("vCPU mind.")}<input {_field("vcpu", params.get("vcpu", ""), errors, None)} size="4"></label>'
+                 f'<label>{t("RAM mind. (GB)")}<input {_field("ram", params.get("ram", ""), errors, None)} size="4"></label>')
+    top = params["top"] if "top" in errors else int_param(params, "top", 5, 1, 50)
     f.append(souv_select(params))
     f.append(_select("stufe", t("Staffelpreise"), [("guenstigste", t("günstigste Stufe")),
                                                    ("einstieg", t("Einstiegsstufe (höchster Preis)"))], params))
     f.append(f'<label>{t("Region enthält")}<input name="region" value="{e(params.get("region", ""))}" size="10"></label>'
              f'<label>{t("Suche")}<input name="q" value="{e(params.get("q", ""))}" size="14"></label>'
-             f'<label>{t("Treffer je Anbieter")}<input name="top" value="{int_param(params, "top", 5, 1, 50)}" size="3">'
+             f'<label>{t("Treffer je Anbieter")}<input {_field("top", top, errors, None)} size="3">'
              f'</label><label class="check">'
              f'<input type="checkbox" name="kostenlos" value="1" {"checked" if params.get("kostenlos") else ""}>'
              f'{t("inkl. kostenloser Kontingente")}</label><button class="primary">{t("Vergleichen")}</button></form>')
     body = [f'<h1>{t("Vergleich")}: {t(kind.title)}</h1>', compare_tabs(f"vergleich/{slug}"),
-            f'<p class="small">{t(kind.intro)} {t("Nur On-Demand-Preise, netto, in EUR normiert.")}</p>', "".join(f)]
+            f'<p class="small">{t(kind.intro)} {t("Nur On-Demand-Preise, netto, in EUR normiert.")}</p>', _errors(errors), "".join(f)]
+    if errors:
+        return layout(t(kind.title), "".join(body), "vergleich", config.BASE_PATH)
     if not res["providers"]:
         body.append(f'<div class="empty">{t("Keine passenden Preise gefunden. Sind die Anbieter schon abgerufen?")}</div>')
         return layout(t(kind.title), "".join(body), "vergleich", config.BASE_PATH)
@@ -116,21 +121,25 @@ def page_compare_kind(db: Database, slug: str, params: dict) -> bytes | None:
 
 # ------------------------------------------------------------------ Rabatte
 def page_commitments(db: Database, params: dict) -> bytes:
-    rows = compare.commitments(db, params)
+    from .pages import _errors, _field
+    errors = ambiguous_errors(params, {"min": t("Ersparnis mind. (%)")})
+    rows = [] if errors else compare.commitments(db, params)
     summary = compare.commitment_summary(rows)
     page = int_param(params, "seite")
     size = 100
     commit_types = [pt for pt in PRICE_TYPES if pt in compare.COMMIT_TYPES]
     body = [f'<h1>{t("Vergleich")}: {t("Reservierung & Savings Plans")}</h1>', compare_tabs("vergleich/rabatte"),
             f'<p class="small">{t("Reservierungen, Commitments und Savings Plans im Vergleich zum On-Demand-Preis desselben Produkts. Der effektive Preis enthält eine Vorauszahlung anteilig über die Laufzeit. Break-even: ab dieser Auslastung (Anteil der Laufzeit, in der die Ressource läuft) ist die Bindung günstiger als On-Demand. Amortisation: Monate, bis sich eine Vorauszahlung bei Dauerbetrieb bezahlt gemacht hat.")}</p>',
-            f'<form class="filters" method="get" action="vergleich/rabatte">{provider_select(params)}',
+            _errors(errors), f'<form class="filters" method="get" action="vergleich/rabatte">{provider_select(params)}',
             _select("category", t("Kategorie"), [("", t("Alle"))] + [(c, t(c)) for c in CATEGORIES], params),
             _select("price_type", t("Preistyp"), [("", t("Alle"))] + [(p, t(p)) for p in commit_types], params),
             souv_select(params),
-            f'<label>{t("Ersparnis mind. (%)")}<input name="min" value="{e(params.get("min", ""))}" size="4"></label>'
+            f'<label>{t("Ersparnis mind. (%)")}<input {_field("min", params.get("min", ""), errors, None)} size="4"></label>'
             f'<label>{t("Suche")}<input name="q" value="{e(params.get("q", ""))}" size="14"></label>'
             f'<button class="primary">{t("Filtern")}</button>'
             f'<a class="btn" href="vergleich/rabatte.xlsx{qs(params, seite=None)}">{t("Excel-Export")}</a></form>']
+    if errors:
+        return layout(t("Reservierung & Savings Plans"), "".join(body), "vergleich", config.BASE_PATH)
     if not rows:
         hint = t('Keine Reservierungs- oder Savings-Plan-Preise mit passendem On-Demand-Preis gefunden. Diese Preistypen müssen in config.toml aktiviert sein (z. B. Azure price_types = ["Consumption", "Reservation"], savings_plan = true; AWS term_types = ["OnDemand", "Reserved"]; Google usage_types mit Commit1Yr/Commit3Yr).')
         body.append(f'<div class="empty">{hint}</div>')
