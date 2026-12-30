@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from .db import Database
 from .models import PT_ON_DEMAND, PT_RESERVED_1Y, PT_RESERVED_3Y, PT_SAVINGS_1Y, PT_SAVINGS_3Y
 from .normalize import U_GB, U_GB_MONTH, U_MONTH
+from .number_input import parse_number
 from .sovereignty import Classifier
 
 
@@ -140,7 +141,7 @@ def compare_category(db: Database, kind: Kind, params: dict) -> dict:
 
 def _f(v) -> float:
     try:
-        x = float(str(v).replace(",", "."))
+        x = parse_number(v)
         return x if x > 0 else 0.0
     except (TypeError, ValueError):
         return 0.0

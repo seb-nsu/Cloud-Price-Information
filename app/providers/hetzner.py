@@ -106,7 +106,7 @@ def fetch(cfg: dict, get=None) -> FetchResult:
         raise ProviderNotConfigured("HCLOUD_TOKEN nicht gesetzt – siehe docs/ANBIETER.md")
     if get is None:
         get = lambda url: get_json(url, headers={"Authorization": f"Bearer {token}"})  # noqa: E731
-    col = ScopeCollector()
+    col = ScopeCollector(total=2)
     pricing = {}
 
     def prices():

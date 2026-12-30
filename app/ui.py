@@ -7,6 +7,7 @@ from datetime import datetime
 from html import escape
 
 from .i18n import get_lang, t
+from .number_input import is_ambiguous, parse_number, readings
 
 try:
     from zoneinfo import ZoneInfo
@@ -110,10 +111,24 @@ def int_param(params: dict, name: str, default: int = 1, lo: int = 1, hi: int = 
 
 def float_param(params: dict, name: str, default: float) -> float:
     try:
-        v = float(str(params.get(name, default)).replace(",", "."))
+        v = parse_number(params.get(name, default))
         return v if math.isfinite(v) and v >= 0 else default
     except (TypeError, ValueError):
         return default
+
+
+def ambiguous_message(label: str, raw: str) -> str:
+    """Hinweis zu „2.000“ mit den eindeutigen Schreibweisen in der Anzeigesprache."""
+    ways = [_num(w) for w in readings(raw)]
+    if len(ways) == 1:
+        return t("„{f}“: „{v}“ bitte ohne Tausenderzeichen schreiben: {a}.", f=label, v=raw, a=ways[0])
+    return t("„{f}“: „{v}“ ist nicht eindeutig. Bitte {a} oder {b} schreiben.", f=label, v=raw, a=ways[0], b=ways[1])
+
+
+def ambiguous_errors(params: dict, labels: dict[str, str]) -> dict[str, str]:
+    """Feld -> Meldung für alle mehrdeutigen Zahlen in Filterfeldern oder API-Parametern."""
+    return {name: ambiguous_message(label, params[name].strip()) for name, label in labels.items()
+            if is_ambiguous(params.get(name))}
 
 
 def pager(params: dict, page: int, total: int, size: int = PAGE_SIZE, path: str = "") -> str:
@@ -196,6 +211,9 @@ details.menu>div a{padding:6px 10px;text-decoration:none;color:var(--fg);border-
 .navmenu{display:none}.provwrap,.tblwrap{overflow-x:auto}
 /* UX-Prüfung 12/2026: Fehlerseite mit Rückweg, Laufzeit eines Abrufs */
 .errbox a,.empty a{margin-left:6px}.filters label,.filters input,.filters select{max-width:100%}#running .since{color:var(--muted)}
+.runband:not(:empty){background:#eff4ff;border:1px solid #c7d7fe;padding:8px 12px;border-radius:8px;margin-bottom:12px;font-size:13px}
+/* Szenario-Formulare: Meldung direkt am Formular, fehlerhafte Felder markiert */
+.fielderr{color:var(--err);font-size:12px;margin:0 0 4px;max-width:260px}[aria-invalid=true]{border-color:var(--err)!important}
 .stack input[type=password]{font:inherit;width:100%;max-width:360px;padding:6px 8px;border:1px solid var(--line);border-radius:6px}
 @media (max-width:760px){header{flex-wrap:wrap;height:auto;padding:10px 16px;gap:12px}.mainnav{display:none}
 .navmenu{display:block;order:3;flex-basis:100%}.navmenu>summary{color:#fff;font-size:14px;list-style:none;cursor:pointer}
@@ -211,13 +229,17 @@ async function poll(){
     const r = await fetch(document.baseURI.replace(/[^/]*$/,'') + 'api/status'); const s = await r.json();
     const running = Object.entries(s.providers).filter(([k,v])=>v.running).map(([k])=>k);
     document.querySelectorAll('[data-run]').forEach(b=>{b.disabled = running.includes(b.dataset.run) || (b.dataset.run==='all' && running.length>0)});
-    const el = document.getElementById('running');
+    const home = document.getElementById('running'), el = home || document.getElementById('runband');
     if(el){
       const mins = k => { const st = s.providers[k].started_at; if(!st) return ''; const m = Math.max(0, Math.round((Date.now() - Date.parse(st)) / 60000));
-        return ' (' + (el.dataset.since || 'seit {m} min').replace('{m}', m) + ')'; };
-      el.textContent = running.length ? el.dataset.label + ' ' + running.map(k=>s.providers[k].label + mins(k)).join(', ') + ' …' : '';
+        const p = s.providers[k], scope = p.scope_total > 1 ? el.dataset.scope.replace('{n}', p.scope_no).replace('{m}', p.scope_total) + ', ' : '';
+        return ' (' + scope + el.dataset.since.replace('{m}', m) + ')'; };
+      const text = running.length ? el.dataset.label + ' ' + running.map(k=>s.providers[k].label + mins(k)).join(', ') + ' …'
+        : window._wasRunning && !home ? el.dataset.done : '';
+      if(el.textContent !== text) el.textContent = text;  // nur Änderungen, sonst liest ein Screenreader alle 3 s vor
     }
-    if(window._wasRunning && running.length===0 && document.getElementById('running')){ location.reload(); return; }
+    // Neu laden nur auf der Startseite; auf anderen Seiten gingen sonst Filter- und Formulareingaben verloren
+    if(window._wasRunning && running.length===0 && home){ location.reload(); return; }
     window._wasRunning = running.length>0;
     if(running.length) setTimeout(poll, 3000);
   }catch(e){ setTimeout(poll, 10000); }
@@ -242,8 +264,17 @@ def error_page(message: str, back: bool = True) -> str:
     return f'<div class="errbox" role="alert">{e(message)}{links}</div>'
 
 
+def run_hint(tag: str, element_id: str) -> str:
+    """Platz für „Abruf läuft: …“, gefüllt von poll() im Browser."""
+    return (f'<{tag} id="{element_id}" class="noprint {element_id}" role="status" aria-live="polite" data-label="{t("Abruf läuft:")}" '
+            f'data-since="{t("seit {m} min")}" data-scope="{t("Bereich {n} von {m}")}" '
+            f'data-done="{t("Abruf beendet. Neue Daten erscheinen nach dem Neuladen der Seite.")}"></{tag}>')
+
+
 def layout(title: str, body: str, active: str = "", base: str = "/") -> bytes:
     body = _wrap_tables(body)
+    if 'id="running"' not in body:      # die Startseite zeigt den Hinweis im Kopf und lädt danach neu
+        body = run_hint("div", "runband") + body
     nav = "".join(f'<a href="{href or "./"}" class="{"on" if key == active else ""}">{t(label)}</a>'
                   for key, href, label in NAV)
     lang = get_lang()

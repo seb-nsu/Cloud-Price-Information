@@ -1,5 +1,16 @@
 # Changelog
 
+## Unveröffentlicht – 2026-12-30
+
+- **Abruf-Hinweis:** zeigt „Bereich 3 von 8“ und erscheint auf allen Seiten. Nur die Startseite lädt nach dem Abruf neu,
+  anderswo bleiben Filtereingaben erhalten. Datenbank-Migration auf Version 4 (läuft beim Start von selbst).
+- **Szenarien:** ungültige Zahlen, unbekannte Preise und gelöschte Szenarien werden gemeldet statt still ersetzt oder
+  übergangen; die Eingaben bleiben stehen (siehe [docs/UX-ZUSTAENDE.md](docs/UX-ZUSTAENDE.md)).
+- **Zahlen:** „2.000“ wird nicht mehr als 2 gelesen, sondern mit Hinweis abgelehnt, weil es auch 2000 heißen kann. Gilt für
+  Szenarien, Vergleichsfilter und die API-Parameter (dort Status 400). Große und sehr genaue Werte werden im Formular
+  nicht mehr gerundet vorbelegt.
+- **Tests:** 122 statt 112.
+
 ## Unveröffentlicht – 2026-12-29
 
 - **KI-Modelle:** neue Seite mit Preisen je 1 Mio. Token für Eingabe, Ausgabe und Zwischenspeicher, je Anbieter,

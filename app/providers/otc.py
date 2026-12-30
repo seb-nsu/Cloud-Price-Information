@@ -140,8 +140,9 @@ def fetch_scope(url: str, svc: str, region: str, get, warnings: list[str]) -> li
 
 def fetch(cfg: dict, get=get_json) -> FetchResult:
     url = cfg.get("url", DEFAULT_URL)
-    col = ScopeCollector()
-    for svc in cfg.get("services", ["ecs", "evs", "obs", "cce", "rds", "eip", "elb"]):
-        for region in cfg.get("regions", ["eu-de"]):
+    services, regions = cfg.get("services", ["ecs", "evs", "obs", "cce", "rds", "eip", "elb"]), cfg.get("regions", ["eu-de"])
+    col = ScopeCollector(total=len(services) * len(regions))
+    for svc in services:
+        for region in regions:
             col.run(f"{svc}/{region}", lambda s=svc, r=region: fetch_scope(url, s, r, get, col.warnings))
     return col.result(source=url)

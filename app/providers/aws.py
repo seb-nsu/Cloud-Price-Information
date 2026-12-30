@@ -168,7 +168,8 @@ def parse_offer(service: str, region: str, fh: TextIO, cfg: dict) -> tuple[dict,
 
 
 def fetch(cfg: dict, opener=open_stream) -> FetchResult:
-    col = ScopeCollector()
+    services, regions = cfg.get("services", list(SERVICE_CATEGORY)), cfg.get("regions", ["eu-central-1"])
+    col = ScopeCollector(total=len(services) * len(regions))
     dates: list[str] = []
 
     def one(service: str, region: str):
@@ -179,7 +180,7 @@ def fetch(cfg: dict, opener=open_stream) -> FetchResult:
             dates.append(meta["Publication Date"])
         return recs
 
-    for service in cfg.get("services", list(SERVICE_CATEGORY)):
-        for region in cfg.get("regions", ["eu-central-1"]):
+    for service in services:
+        for region in regions:
             col.run(f"{service}/{region}", lambda s=service, r=region: one(s, r))
     return col.result(source=BASE.format(service="…", region="…"), source_date=max(dates) if dates else "")

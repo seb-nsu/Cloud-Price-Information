@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 import multiprocessing
 import os
+import sqlite3
 import threading
 import traceback
 from datetime import datetime, timedelta, timezone
@@ -19,7 +20,7 @@ from datetime import datetime, timedelta, timezone
 from . import fx, notify, retention, watch
 from .config import load_config
 from .db import Database, now_iso
-from .models import ProviderNotConfigured
+from .models import FetchResult, ProviderNotConfigured, on_scope
 from .providers import PROVIDERS
 from .sync import SyncAborted, apply_staged, discard, renormalize_all, stage
 
@@ -88,6 +89,22 @@ class _Heartbeat:
         self._stop.set()
 
 
+def _fetch(db: Database, name: str, run_id: int, pcfg: dict) -> FetchResult:
+    """Abruf-Modul ausführen und je begonnenem Bereich den Fortschritt am Lauf speichern."""
+    def save(no: int, total: int) -> None:
+        try:
+            with db.connect() as con:
+                con.execute("UPDATE fetch_runs SET scope_no=?, scope_total=? WHERE id=?", (no, total, run_id))
+        except sqlite3.Error:       # die Anzeige darf den Abruf nicht verhindern
+            log.warning("Fortschritt konnte nicht geschrieben werden", exc_info=True)
+
+    token = on_scope.set(save)
+    try:
+        return PROVIDERS[name].fetch(pcfg)
+    finally:
+        on_scope.reset(token)
+
+
 def _finish(db: Database, run_id: int, status: str, message: str, stats: dict, source: str = "",
             warnings: str = "", violations: str = "", source_date: str = "", format_alerts: str = "") -> None:
     values = (now_iso(), status, message[:2000], source, stats.get("n_fetched", 0), stats.get("n_new", 0),
@@ -152,7 +169,7 @@ def run_provider(db: Database, name: str, triggered_by: str = "manuell", run_id:
                 raise ProviderNotConfigured("In config.toml deaktiviert")
             rates = _rates(db, extra)
             log.info("Abruf %s gestartet (Lauf %s)", name, run_id)
-            result = PROVIDERS[name].fetch(pcfg)
+            result = _fetch(db, name, run_id, pcfg)
             source, source_date, warnings = result.source, result.source_date, list(result.warnings)
             try:
                 alerts = watch.check(db, name, run_id, result, guard)

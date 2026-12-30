@@ -34,7 +34,7 @@ Anbieter.
 | `/api/szenarien` | – | Liste der Szenarien |
 | `/api/szenario/<id>` | `monate`, `wachstum` | Szenario mit Positionen, Summen je Variante und Hochrechnung |
 | `/api/kurse` | `waehrung`, `seit` (JJJJ-MM-TT) | aktuelle Wechselkurse und Kursverlauf |
-| `/api/status` | – | laufende Abrufe je Anbieter |
+| `/api/status` | – | laufende Abrufe je Anbieter, mit Beginn und Bereich (`scope_no` von `scope_total`) |
 
 `souv` filtert nach Datenhoheit: `eu` (nur EU-Regionen) oder `eu_souveraen` (EU-Anbieter in EU-Regionen).
 Siehe [KONZEPT.md](KONZEPT.md#datenhoheit).
@@ -46,5 +46,9 @@ curl -su admin:passwort 'https://preise.example.com/api/preise?provider=stackit&
 curl -su admin:passwort 'https://preise.example.com/api/vergleich?vcpu=4&ram=16&souv=eu_souveraen'
 curl -su admin:passwort 'https://preise.example.com/api/bericht?zeitraum=2026-Q4&top=20'
 ```
+
+Zahlen in Parametern dürfen Punkt oder Komma als Dezimalzeichen haben. Mehrdeutige Werte wie `2.000` oder `2,000` (2 oder
+2000?) liefern Status 400; eindeutig sind `2000`, `2.0` und bei drei Nachkommastellen `1.1250`. Zahlen in den Antworten
+sind unverändert echte JSON-Zahlen.
 
 Fehler liefern einen passenden HTTP-Status mit `{"error": "…"}`, zum Beispiel 404 für einen unbekannten Endpunkt.

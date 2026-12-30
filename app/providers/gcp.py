@@ -103,7 +103,7 @@ def fetch(cfg: dict, get=None) -> FetchResult:
     # pageSize: max. 5000 laut API
     services = _paged(f"{BASE}/services", {"pageSize": 5000}, "services", get)
     by_name = {s.get("displayName"): s for s in services}
-    col = ScopeCollector()
+    col = ScopeCollector(total=sum(1 for name in wanted_services if by_name.get(name)))
     for name in wanted_services:
         svc = by_name.get(name)
         if not svc:

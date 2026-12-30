@@ -181,7 +181,13 @@ CREATE TABLE IF NOT EXISTS fx_history (
 CREATE INDEX IF NOT EXISTS ix_runs_finished ON fetch_runs (status, finished_at);
 """
 
-SCHEMA_VERSION = 3
+# Version 4: Fortschritt eines laufenden Abrufs („Bereich 3 von 8“); 0 = unbekannt
+V4_COLUMNS = [
+    ("fetch_runs", "scope_no", "INTEGER NOT NULL DEFAULT 0"),
+    ("fetch_runs", "scope_total", "INTEGER NOT NULL DEFAULT 0"),
+]
+
+SCHEMA_VERSION = 4
 
 
 def now_iso() -> str:
@@ -206,6 +212,10 @@ def _migrate(con: sqlite3.Connection) -> None:
         con.execute("INSERT OR IGNORE INTO fx_history (currency, rate_date, rate) "
                     "SELECT currency, rate_date, rate FROM fx_rates")
         con.execute("PRAGMA user_version = 3")
+        version = 3
+    if version < 4:
+        _add_columns(con, V4_COLUMNS)
+        con.execute("PRAGMA user_version = 4")
 
 
 def _add_columns(con: sqlite3.Connection, columns) -> None:

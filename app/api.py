@@ -10,9 +10,12 @@ import json
 from . import __version__, analysis, compare, fx, report, sovereignty
 from .db import Database
 from .models import CATEGORIES, PRICE_TYPES
+from .number_input import parse_number
 from .providers import PROVIDERS
+from .ui import ambiguous_errors
 
 MAX_LIMIT = 5000
+NUMBER_PARAMS = ("vcpu", "ram", "gpu", "min", "wachstum", "monate", "top", "limit", "offset")
 PRICE_FIELDS = ("provider", "key", "category", "service", "product", "region", "unit", "price", "currency",
                 "price_type", "valid_from", "last_checked", "source_date", "scope", "unit_norm", "price_eur",
                 "price_norm", "vcpu", "ram_gb", "os", "gpu")
@@ -69,6 +72,9 @@ def handle(db: Database, parts: list[str], params: dict) -> tuple[int, object]:
     if not parts:
         return 200, {"version": __version__, "endpunkte": ENDPOINTS, "kategorien": CATEGORIES,
                      "preistypen": PRICE_TYPES, "anbieter": list(PROVIDERS)}
+    ambiguous = ambiguous_errors(params, {n: n for n in NUMBER_PARAMS})
+    if ambiguous:
+        return 400, {"error": " ".join(ambiguous.values())}
     head = parts[0]
     if head == "anbieter" and len(parts) == 1:
         out = []
@@ -114,7 +120,7 @@ def handle(db: Database, parts: list[str], params: dict) -> tuple[int, object]:
     if head == "vergleich" and len(parts) == 1:
         def f(name, default):
             try:
-                return float(str(params.get(name, default)).replace(",", "."))
+                return parse_number(params.get(name, default))
             except ValueError:
                 return default
         res = analysis.compare_vms(db, f("vcpu", 2), f("ram", 8), params.get("os", "linux"),
@@ -159,7 +165,7 @@ def handle(db: Database, parts: list[str], params: dict) -> tuple[int, object]:
         lines = analysis.scenario_lines(db, sid)
         try:
             months = int(params.get("monate", s["months"]))
-            growth = float(str(params.get("wachstum", s["growth_pct"])).replace(",", "."))
+            growth = parse_number(params.get("wachstum", s["growth_pct"]))
         except ValueError:
             months, growth = s["months"], s["growth_pct"]
         return 200, {"scenario": dict(s), "totals": analysis.scenario_totals(lines),
