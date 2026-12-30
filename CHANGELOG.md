@@ -1,5 +1,13 @@
 # Changelog
 
+## Unveröffentlicht – 2026-12-30
+
+- **Abruf-Hinweis:** zeigt „Bereich 3 von 8“ und erscheint auf allen Seiten. Nur die Startseite lädt nach dem Abruf neu,
+  anderswo bleiben Filtereingaben erhalten. Datenbank-Migration auf Version 4 (läuft beim Start von selbst).
+- **Szenarien:** ungültige Zahlen, unbekannte Preise und gelöschte Szenarien werden gemeldet statt still ersetzt oder
+  übergangen; die Eingaben bleiben stehen (siehe [docs/UX-ZUSTAENDE.md](docs/UX-ZUSTAENDE.md)).
+- **Tests:** 119 statt 112.
+
 ## Unveröffentlicht – 2026-12-29
 
 - **KI-Modelle:** neue Seite mit Preisen je 1 Mio. Token für Eingabe, Ausgabe und Zwischenspeicher, je Anbieter,

@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import json
 import logging
+import math
 import os
 import secrets
 import threading
@@ -28,6 +29,9 @@ log = logging.getLogger(__name__)
 
 _SECRET = os.environ.get("PV_SECRET", "").encode() or secrets.token_bytes(32)
 CSRF_TOKEN = hmac.new(_SECRET, b"csrf", hashlib.sha256).hexdigest()[:32]
+
+GROWTH_RANGE = (-100, 1000)     # Wachstum je Monat in %
+SCENARIO_GONE = "Dieses Szenario gibt es nicht mehr."
 
 # einfacher Schutz gegen das Durchprobieren von Passwörtern
 MAX_FAILS, FAIL_WINDOW = 10, 300
@@ -133,6 +137,10 @@ class Handler(BaseHTTPRequestHandler):
         self._send(layout(t("Nicht gefunden"), f'<div class="empty">{t("Seite nicht gefunden.")}</div>', "",
                           config.BASE_PATH), status=404)
 
+    def _gone(self, message: str):
+        """Preis oder Szenario gibt es nicht mehr: sagen, was los ist, statt still weiterzuleiten."""
+        self._send(layout(t("Szenario"), error_page(message), "szenarien", config.BASE_PATH), status=404)
+
     def _set_lang(self) -> None:
         lang = ""
         for part in (self.headers.get("Cookie") or "").split(";"):
@@ -235,7 +243,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(pages.page_scenario_add(db, params, CSRF_TOKEN))
             elif len(parts) == 2 and parts[0] == "szenario" and parts[1].isdigit():
                 body = pages.page_scenario(db, int(parts[1]), CSRF_TOKEN)
-                self._send(body) if body else self._not_found()
+                self._send(body) if body else self._gone(t(SCENARIO_GONE))
             elif len(parts) == 3 and parts[0] == "szenario" and parts[1].isdigit() and parts[2] == "export.csv":
                 self._send(pages.export_scenario_csv(db, int(parts[1])), "text/csv; charset=utf-8",
                            headers={"Content-Disposition": f'attachment; filename="szenario_{parts[1]}.csv"'})
@@ -302,37 +310,55 @@ class Handler(BaseHTTPRequestHandler):
                     msg = t("Kursverlauf konnte nicht geladen werden: {e}", e=exc)
                 self._redirect("kurse?" + urllib.parse.urlencode({"meldung": msg}))
             elif len(parts) == 3 and parts[0] == "szenario" and parts[1].isdigit() and parts[2] == "einstellungen":
+                sid, errors = int(parts[1]), {}
+                months = _check(form, "months", t("Laufzeit (Monate)"), errors, 1, 120, whole=True)
+                growth = _check(form, "growth_pct", t("Wachstum je Monat (%)"), errors, *GROWTH_RANGE)
+                if errors:
+                    self._scenario_form(sid, errors, form)
+                    return
                 with db.connect() as con:
-                    con.execute("UPDATE scenarios SET months=?, growth_pct=? WHERE id=?",
-                                (max(1, min(120, int(_num(form.get("months"), 12)))),
-                                 max(-100.0, min(1000.0, _num(form.get("growth_pct"), 0.0))), int(parts[1])))
-                self._redirect(f"szenario/{parts[1]}")
+                    con.execute("UPDATE scenarios SET months=?, growth_pct=? WHERE id=?", (int(months), growth, sid))
+                self._redirect(f"szenario/{sid}")
             elif len(parts) == 5 and parts[0] == "szenario" and parts[2] == "position" and parts[4] == "aendern":
-                growth = form.get("growth_pct", "").strip()
-                with db.connect() as con:
-                    con.execute("UPDATE scenario_items SET quantity=?, growth_pct=? WHERE id=? AND scenario_id=?",
-                                (max(0.0, _num(form.get("quantity"), 1.0)),
-                                 None if growth == "" else max(-100.0, min(1000.0, _num(growth, 0.0))),
-                                 int(parts[3]), int(parts[1])))
-                self._redirect(f"szenario/{parts[1]}")
+                sid, item, errors = int(parts[1]), int(parts[3]), {}
+                qty = _check(form, "quantity", t("Menge"), errors, 0)
+                growth = _check(form, "growth_pct", t("Wachstum %/Monat"), errors, *GROWTH_RANGE, optional=True)
+                if not errors:
+                    with db.connect() as con:
+                        if not con.execute("UPDATE scenario_items SET quantity=?, growth_pct=? WHERE id=? AND scenario_id=?",
+                                           (qty, growth, item, sid)).rowcount:
+                            errors["item"] = t("Diese Position gibt es nicht mehr. Es wurde nichts geändert.")
+                if errors:
+                    self._scenario_form(sid, errors, form, item)
+                    return
+                self._redirect(f"szenario/{sid}")
             elif parts == ["szenarien"]:
                 sid = self._create_scenario(form.get("name", "").strip() or "Neues Szenario", form.get("note", ""))
                 self._redirect(f"szenario/{sid}")
             elif parts == ["szenario-hinzufuegen"]:
-                sid = form.get("scenario_id", "neu")
-                if sid == "neu" or not sid.isdigit():
-                    sid = self._create_scenario(form.get("name", "").strip() or "Neues Szenario", "")
-                qty = _num(form.get("quantity"), 1.0)
-                growth = form.get("growth_pct", "").strip()
-                growth_v = None if growth == "" else _num(growth, 0.0)
+                # Erst alles prüfen, dann anlegen: sonst bliebe bei einem Fehler ein leeres Szenario zurück
+                sid, errors = form.get("scenario_id", ""), {}
                 with db.connect() as con:
                     p = con.execute("SELECT product FROM prices_current WHERE provider=? AND key=?",
                                     (form.get("provider", ""), form.get("key", ""))).fetchone()
-                    if p and con.execute("SELECT 1 FROM scenarios WHERE id=?", (int(sid),)).fetchone():
-                        con.execute("INSERT INTO scenario_items (scenario_id, variant, provider, key, quantity, note, label, "
-                                    "growth_pct) VALUES (?,?,?,?,?,?,?,?)",
-                                    (int(sid), (form.get("variant") or "A")[:20], form["provider"], form["key"], qty,
-                                     form.get("note", "")[:200], p["product"], growth_v))
+                    known = sid.isdecimal() and con.execute("SELECT 1 FROM scenarios WHERE id=?", (int(sid),)).fetchone()
+                if not p:
+                    self._gone(t("Dieser Preis ist nicht mehr im aktuellen Bestand. Es wurde nichts hinzugefügt."))
+                    return
+                if sid != "neu" and not known:
+                    errors["scenario_id"] = t("Das gewählte Szenario gibt es nicht mehr. Bitte ein anderes wählen oder ein neues anlegen.")
+                qty = _check(form, "quantity", t("Menge"), errors, 0)
+                growth = _check(form, "growth_pct", t("Wachstum %/Monat"), errors, *GROWTH_RANGE, optional=True)
+                if errors:
+                    self._send(pages.page_scenario_add(db, form, CSRF_TOKEN, errors), status=400)
+                    return
+                if sid == "neu":
+                    sid = self._create_scenario(form.get("name", "").strip() or "Neues Szenario", "")
+                with db.connect() as con:
+                    con.execute("INSERT INTO scenario_items (scenario_id, variant, provider, key, quantity, note, label, "
+                                "growth_pct) VALUES (?,?,?,?,?,?,?,?)",
+                                (int(sid), (form.get("variant") or "A")[:20], form["provider"], form["key"], qty,
+                                 form.get("note", "")[:200], p["product"], growth))
                 self._redirect(f"szenario/{sid}")
             elif len(parts) == 5 and parts[0] == "szenario" and parts[2] == "position" and parts[4] == "loeschen":
                 with db.connect() as con:
@@ -348,6 +374,11 @@ class Handler(BaseHTTPRequestHandler):
             log.exception("Fehler bei POST %s", self.path)
             self._send(layout(t("Fehler"), error_page(t("Interner Fehler – siehe Server-Log.")), "",
                               config.BASE_PATH), status=500)
+
+    def _scenario_form(self, sid: int, errors: dict, form: dict, item: int | None = None) -> None:
+        """Szenario mit Meldung und den abgelehnten Eingaben erneut zeigen."""
+        body = pages.page_scenario(self.db, sid, CSRF_TOKEN, errors, form, item)
+        self._send(body, status=400) if body else self._gone(t(SCENARIO_GONE))
 
     def _create_scenario(self, name: str, note: str) -> int:
         with self.db.connect() as con:
@@ -379,12 +410,25 @@ def resubmit_form(parts: list[str], form: dict, same_site: bool = True) -> str:
             f'<button class="primary">{t("Erneut absenden")}</button></form>')
 
 
-def _num(v, default: float) -> float:
+def _check(form: dict, name: str, label: str, errors: dict, lo: float, hi: float = math.inf, whole: bool = False,
+           optional: bool = False) -> float | None:
+    """Zahl aus einem Formularfeld. Ungültiges wird nicht ersetzt, sondern in `errors` gemeldet."""
+    raw = form.get(name, "").strip()
+    if optional and not raw:
+        return None
     try:
-        x = float(str(v).replace(",", "."))
-        return x if x == x and abs(x) != float("inf") else default
-    except (TypeError, ValueError):
-        return default
+        x = float(raw.replace(",", "."))
+    except ValueError:
+        x = math.nan
+    if not math.isfinite(x) or (whole and x != int(x)):
+        errors[name] = (t("„{f}“: bitte eine ganze Zahl eingeben.", f=label) if whole
+                        else t("„{f}“: bitte eine Zahl eingeben, zum Beispiel 2,5.", f=label))
+    elif not lo <= x <= hi:
+        errors[name] = (t("„{f}“: der Wert darf nicht kleiner als {lo} sein.", f=label, lo=lo) if hi == math.inf
+                        else t("„{f}“: der Wert muss zwischen {lo} und {hi} liegen.", f=label, lo=lo, hi=hi))
+    else:
+        return x
+    return None
 
 
 # ------------------------------------------------------------------ optionaler Zeitplan

@@ -264,6 +264,64 @@ class WebTests(unittest.TestCase):
         sid = self.t.rows("scenarios")[-1]["id"]
         self.assertIn("variante;anbieter", self.req(f"/szenario/{sid}/export.csv"))
 
+    def _scenario(self) -> tuple[int, dict]:
+        """Szenario mit einer Position anlegen -> (id, Formular dazu)."""
+        with self.t.db.connect() as con:
+            row = con.execute("SELECT provider, key FROM prices_current WHERE unit_norm='Monat' AND provider='stackit' "
+                              "LIMIT 1").fetchone()
+        form = {"csrf": web.CSRF_TOKEN, "provider": row["provider"], "key": row["key"], "scenario_id": "neu",
+                "name": "Eingaben", "variant": "A", "quantity": "2,5", "growth_pct": "1.5"}
+        self.req("/szenario-hinzufuegen", form)
+        return self.t.rows("scenarios")[-1]["id"], form
+
+    def test_scenario_add_rejects_bad_numbers_and_keeps_input(self):
+        _, form = self._scenario()
+        before = self.t.rows("scenarios"), self.t.rows("scenario_items")
+        self.assertEqual((before[1][-1]["quantity"], before[1][-1]["growth_pct"]), (2.5, 1.5))   # Komma und Punkt gelten
+        page = self.req("/szenario-hinzufuegen", {**form, "name": "Plan <B>", "variant": "C", "quantity": "zehn",
+                                                  "growth_pct": "5000", "note": "wichtig"}, expect=400)
+        self.assertIn("„Menge“: bitte eine Zahl eingeben", page)
+        self.assertIn("muss zwischen -100 und 1000 liegen", page)
+        for kept in ('value="zehn" aria-invalid="true" aria-describedby="formfehler" autofocus', 'value="5000"',
+                     'value="Plan &lt;B&gt;"', 'name="variant" value="C"', 'value="wichtig"', 'value="neu" selected'):
+            self.assertIn(kept, page)
+        for bad in ("", "-1", "nan", "inf"):
+            self.req("/szenario-hinzufuegen", {**form, "quantity": bad}, expect=400)
+        self.assertEqual((self.t.rows("scenarios"), self.t.rows("scenario_items")), before)      # nichts angelegt
+
+    def test_scenario_add_reports_unknown_price_and_deleted_scenario(self):
+        sid, form = self._scenario()
+        before = self.t.rows("scenarios"), self.t.rows("scenario_items")
+        page = self.req("/szenario-hinzufuegen", {**form, "key": "gibt-es-nicht"}, expect=404)
+        self.assertIn("nicht mehr im aktuellen Bestand", page)
+        self.assertIn("history.back()", page)
+        page = self.req("/szenario-hinzufuegen", {**form, "scenario_id": "99999", "note": "bleibt"}, expect=400)
+        self.assertIn("Das gewählte Szenario gibt es nicht mehr", page)
+        self.assertIn('<option value="" selected disabled>', page)       # kein anderes Szenario still vorgewählt
+        self.assertIn('value="bleibt"', page)
+        self.assertEqual((self.t.rows("scenarios"), self.t.rows("scenario_items")), before)
+        self.assertIn("Dieses Szenario gibt es nicht mehr", self.req("/szenario/99999", expect=404))
+
+    def test_scenario_forms_report_bad_numbers(self):
+        sid, form = self._scenario()
+        item = self.t.rows("scenario_items")[-1]["id"]
+        before = self.t.rows("scenarios"), self.t.rows("scenario_items")
+        csrf = {"csrf": web.CSRF_TOKEN}
+        page = self.req(f"/szenario/{sid}/einstellungen", {**csrf, "months": "zwölf", "growth_pct": "3"}, expect=400)
+        self.assertIn("„Laufzeit (Monate)“: bitte eine ganze Zahl", page)
+        self.assertIn('name="months" value="zwölf" aria-invalid="true"', page)
+        self.assertEqual(page.count('aria-invalid="true"'), 1)           # die Position darunter bleibt unmarkiert
+        for months in ("0", "121", "2,5", ""):
+            self.req(f"/szenario/{sid}/einstellungen", {**csrf, "months": months, "growth_pct": "3"}, expect=400)
+        page = self.req(f"/szenario/{sid}/position/{item}/aendern", {**csrf, "quantity": "-4", "growth_pct": "x"}, expect=400)
+        self.assertIn("darf nicht kleiner als 0 sein", page)
+        self.assertIn('name="quantity" value="-4" aria-invalid="true"', page)
+        self.assertIn('name="growth_pct" value="x" aria-invalid="true"', page)
+        self.assertEqual((self.t.rows("scenarios"), self.t.rows("scenario_items")), before)
+        page = self.req(f"/szenario/{sid}/position/99999/aendern", {**csrf, "quantity": "1"}, expect=400)
+        self.assertIn("Diese Position gibt es nicht mehr", page)
+        self.req("/szenario/99999/einstellungen", {**csrf, "months": "3", "growth_pct": "x"}, expect=404)
+
     def test_auth_and_health(self):
         with mock.patch.object(config, "AUTH_USER", "admin"), mock.patch.object(config, "AUTH_PASSWORD", "pw"):
             self.req("/health")                                   # ohne Anmeldung erreichbar

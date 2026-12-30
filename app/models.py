@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -65,16 +67,28 @@ class ProviderNotConfigured(Exception):
     """Anbieter kann ohne zusätzliche Konfiguration (z. B. API-Key) nicht abgerufen werden."""
 
 
-class ScopeCollector:
-    """Hilfsklasse für Abruf-Module: führt je Scope aus und sammelt Erfolg/Fehler."""
+# Empfänger für den Fortschritt „Bereich n von m“; der Abrufprozess (jobs.py) setzt ihn für die Dauer eines Abrufs.
+on_scope: ContextVar[Callable[[int, int], None] | None] = ContextVar("on_scope", default=None)
 
-    def __init__(self):
+
+class ScopeCollector:
+    """Hilfsklasse für Abruf-Module: führt je Scope aus und sammelt Erfolg/Fehler.
+
+    `total` ist die Anzahl der geplanten Scopes; ohne Angabe wird kein Fortschritt gemeldet.
+    """
+
+    def __init__(self, total: int = 0):
+        self.total, self.started = total, 0
         self.records: list[PriceRecord] = []
         self.ok: set[str] = set()
         self.failed: dict[str, str] = {}
         self.warnings: list[str] = []
 
     def run(self, scope: str, func) -> list[PriceRecord] | None:
+        self.started += 1
+        report = on_scope.get()
+        if report and self.total:
+            report(self.started, self.total)
         try:
             recs = list(func())
         except ProviderNotConfigured:

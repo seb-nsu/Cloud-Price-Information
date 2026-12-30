@@ -127,11 +127,12 @@ def fetch(cfg: dict, get=get_json) -> FetchResult:
     currency = cfg.get("currency", "EUR")
     regions = cfg.get("regions") or [None]
     sp = bool(cfg.get("savings_plan", False))
-    col = ScopeCollector()
-    for service in cfg.get("services", list(CATEGORY)):
-        # Datenübertragung ist zonen- statt regionsbasiert -> ohne Regionsfilter
-        for region in ([None] if service == "Bandwidth" else regions):
-            for ptype in cfg.get("price_types", ["Consumption"]):
-                scope = f"{service}/{region or 'alle'}/{ptype}"
-                col.run(scope, lambda s=service, r=region, p=ptype: fetch_scope(s, r, p, currency, get, sp))
+    # Datenübertragung ist zonen- statt regionsbasiert -> ohne Regionsfilter
+    planned = [(service, region, ptype) for service in cfg.get("services", list(CATEGORY))
+               for region in ([None] if service == "Bandwidth" else regions)
+               for ptype in cfg.get("price_types", ["Consumption"])]
+    col = ScopeCollector(total=len(planned))
+    for service, region, ptype in planned:
+        scope = f"{service}/{region or 'alle'}/{ptype}"
+        col.run(scope, lambda s=service, r=region, p=ptype: fetch_scope(s, r, p, currency, get, sp))
     return col.result(source=BASE)

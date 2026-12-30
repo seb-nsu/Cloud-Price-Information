@@ -12,7 +12,7 @@ from .models import CATEGORIES, PRICE_TYPES
 from .providers import PROVIDERS
 from .sovereignty import Classifier
 from .ui import (PAGE_SIZE, best_label, csrf_field, e, float_param, fmt_alt, fmt_dt, fmt_eur, fmt_eur_fine, fmt_int, fmt_money, fmt_pct,
-                 fmt_price, int_param, layout, line_chart, pager, qs, souv_badge)
+                 fmt_price, int_param, layout, line_chart, pager, qs, run_hint, souv_badge)
 
 
 def plabel(name: str) -> str:
@@ -163,7 +163,7 @@ def page_prices(db: Database, params: dict, csrf: str, flash: str = "") -> bytes
     rate_txt = (t("EZB-Referenzkurs {d}: 1 € = {r} USD", d=rate["rate_date"], r=fmt_price(rate["rate"], 4))
                 if rate else t("Noch keine EZB-Kurse geladen – USD-Preise ohne EUR-Umrechnung"))
     body.append(f"""<div class="row" style="justify-content:space-between;margin-bottom:10px">
-<div class="small"><span id="running" role="status" aria-live="polite" data-label="{t('Abruf läuft:')}" data-since="{t('seit {m} min')}"></span> <a href="kurse">{e(rate_txt)}</a></div>
+<div class="small">{run_hint("span", "running")} <a href="kurse">{e(rate_txt)}</a></div>
 <form method="post" action="aktualisieren">{csrf_field(csrf)}<input type="hidden" name="provider" value="all">
 <button class="primary" data-run="all">{t("Alle Anbieter aktualisieren")}</button></form></div>""")
     body.append(providers_html)
@@ -503,7 +503,21 @@ def page_scenarios(db: Database, csrf: str) -> bytes:
     return layout(t("Szenarien"), "".join(body), "szenarien", config.BASE_PATH)
 
 
-def page_scenario(db: Database, sid: int, csrf: str) -> bytes | None:
+def _field(name: str, value, errors: dict, form: dict | None) -> str:
+    """Attribute eines Eingabefelds; nach einer Ablehnung mit der Eingabe, das erste fehlerhafte Feld bekommt den Fokus."""
+    shown = value if form is None else form.get(name, "")
+    bad = ' aria-invalid="true" aria-describedby="formfehler"' if name in errors else ""
+    focus = " autofocus" if bad and name == next(iter(errors)) else ""
+    return f'name="{name}" value="{e(shown)}"{bad}{focus}'
+
+
+def _errors(errors: dict, css: str = "errbox") -> str:
+    return f'<div class="{css}" id="formfehler" role="alert">{"<br>".join(e(m) for m in errors.values())}</div>' if errors else ""
+
+
+def page_scenario(db: Database, sid: int, csrf: str, errors: dict | None = None, form: dict | None = None,
+                  item: int | None = None) -> bytes | None:
+    """`errors` (Feld -> Meldung) und `form` zeigen ein abgelehntes Formular erneut: `item` = Position, sonst Hochrechnung."""
     with db.connect() as con:
         s = con.execute("SELECT * FROM scenarios WHERE id=?", (sid,)).fetchone()
     if not s:
@@ -512,6 +526,11 @@ def page_scenario(db: Database, sid: int, csrf: str) -> bytes | None:
     totals = analysis.scenario_totals(lines)
     rates, curs = fx.get_rates(db), fx.display_currencies()
     body = [f'<h1>{t("Szenario")}: {e(s["name"])}</h1><p class="small">{e(s["note"])}</p>']
+    errors = errors or {}
+    if not totals or (item is not None and all(ln["item"]["id"] != item for ln in lines)):
+        body.append(_errors(errors))        # zugehöriges Formular gibt es nicht (mehr): Meldung oben
+        errors = {}
+    s_err, s_form = (errors, form) if item is None else ({}, None)
     if totals:
         cheapest = min((x["sum"] for x in totals.values() if x["n"]), default=0)
         body.append('<div class="cards">' + "".join(
@@ -524,9 +543,9 @@ def page_scenario(db: Database, sid: int, csrf: str) -> bytes | None:
 
         # Hochrechnung
         proj = analysis.projection(lines, s["months"], s["growth_pct"])
-        body.append(f'<h2>{t("Hochrechnung")}</h2><form class="filters" method="post" action="szenario/{sid}/einstellungen">'
-                    f'{csrf_field(csrf)}<label>{t("Laufzeit (Monate)")}<input name="months" value="{s["months"]}" size="4"></label>'
-                    f'<label>{t("Wachstum je Monat (%)")}<input name="growth_pct" value="{s["growth_pct"]:g}" size="5"></label>'
+        body.append(f'<h2>{t("Hochrechnung")}</h2>{_errors(s_err)}<form class="filters" method="post" action="szenario/{sid}/einstellungen">'
+                    f'{csrf_field(csrf)}<label>{t("Laufzeit (Monate)")}<input {_field("months", s["months"], s_err, s_form)} size="4"></label>'
+                    f'<label>{t("Wachstum je Monat (%)")}<input {_field("growth_pct", f'{s["growth_pct"]:g}', s_err, s_form)} size="5"></label>'
                     f'<button>{t("Übernehmen")}</button><span class="small">{t("Gilt für alle Positionen ohne eigenen Wert. Stückzahlen (VMs, Cluster) werden aufgerundet.")}</span></form>')
         months = proj["months"]
         series = {t("Variante {v}", v=v): [(m, val) for m, val in zip(months, p["monthly"])]
@@ -554,13 +573,15 @@ def page_scenario(db: Database, sid: int, csrf: str) -> bytes | None:
             status = (f'<span class="badge b-ok">{t("aktuell")}</span>' if ln["status"] == "aktuell"
                       else f'<span class="badge b-error">{e(t(ln["status"]))}</span>')
             growth = "" if it["growth_pct"] is None else f'{it["growth_pct"]:g}'
+            i_err, i_form = (errors, form) if it["id"] == item else ({}, None)
             body.append(
                 f'<tr><td>{e(it["variant"])}</td><td>{e(plabel(it["provider"]))}</td>'
                 f'<td>{e(p.get("product") or it["label"])}{"<br><span class=small>" + e(it["note"]) + "</span>" if it["note"] else ""}</td>'
                 f'<td>{e(p.get("region", ""))}</td>'
-                f'<td><form method="post" action="szenario/{sid}/position/{it["id"]}/aendern" class="row" style="gap:4px">'
-                f'{csrf_field(csrf)}<input name="quantity" value="{it["quantity"]:g}" size="6" title="{t("Menge")}">'
-                f'<input name="growth_pct" value="{growth}" size="4" placeholder="{s["growth_pct"]:g}" '
+                # Meldung über dem Feld: darunter läge sie auf schmalen Bildschirmen außerhalb der Ansicht
+                f'<td>{_errors(i_err, "fielderr")}<form method="post" action="szenario/{sid}/position/{it["id"]}/aendern" class="row" style="gap:4px">'
+                f'{csrf_field(csrf)}<input {_field("quantity", f'{it["quantity"]:g}', i_err, i_form)} size="6" title="{t("Menge")}">'
+                f'<input {_field("growth_pct", growth, i_err, i_form)} size="4" placeholder="{s["growth_pct"]:g}" '
                 f'title="{t("Wachstum %/Monat (leer = Szenario-Standard)")}"><button title="{t("Speichern")}">✓</button></form></td>'
                 f'<td class="num">{fmt_price(p.get("price"))} {e(p.get("currency", ""))}<br><span class="small">{e(p.get("unit", ""))}</span></td>'
                 f'<td class="num"><b>{fmt_eur(ln.get("eur_month"))}</b></td><td class="small">{e(ln.get("calc", ""))}</td>'
@@ -580,7 +601,9 @@ def alt_sum_head(curs: list[str]) -> str:
     return "".join(f"<th>{e(c)}</th>" for c in curs)
 
 
-def page_scenario_add(db: Database, params: dict, csrf: str) -> bytes:
+def page_scenario_add(db: Database, params: dict, csrf: str, errors: dict | None = None) -> bytes:
+    """`errors` (Feld -> Meldung) zeigt ein abgelehntes Formular erneut; `params` enthält dann die Eingaben."""
+    form, errors = params if errors else None, errors or {}
     provider, key = params.get("provider", ""), params.get("key", "")
     with db.connect() as con:
         p = con.execute("SELECT * FROM prices_current WHERE provider=? AND key=?", (provider, key)).fetchone()
@@ -588,17 +611,21 @@ def page_scenario_add(db: Database, params: dict, csrf: str) -> bytes:
     if not p:
         return layout(t("Szenario"), f'<div class="empty">{t("Preis nicht gefunden.")}</div>', "szenarien", config.BASE_PATH)
     hint = t(analysis.QTY_HINT.get(p["unit_norm"], "")) or t("Menge in „{u}“", u=p["unit"])
-    opts = "".join(f'<option value="{s["id"]}">{e(s["name"])}</option>' for s in scen)
+    chosen = params.get("scenario_id", "") if form else ""
+    opts = "".join(f'<option value="{s["id"]}"{" selected" if str(s["id"]) == chosen else ""}>{e(s["name"])}</option>' for s in scen)
+    if "scenario_id" in errors:     # nicht still ein anderes Szenario vorwählen
+        opts = f'<option value="" selected disabled>{t("Bitte wählen")}</option>' + opts
+    bad_scen = ' required autofocus aria-invalid="true" aria-describedby="formfehler"' if "scenario_id" in errors else ""
     body = [f"""<h1>{t("Zu Szenario hinzufügen")}</h1><p><b>{e(plabel(provider))}</b> · {e(p['product'])} · {e(p['region'])}<br>
 {fmt_price(p['price'])} {e(p['currency'])} {e(p['unit'])} · {t("normiert")} {fmt_eur(p['price_norm'])} /{e(t(p['unit_norm']) or '—')}</p>
-<form class="filters" method="post" action="szenario-hinzufuegen">{csrf_field(csrf)}
+{_errors(errors)}<form class="filters" method="post" action="szenario-hinzufuegen">{csrf_field(csrf)}
 <input type="hidden" name="provider" value="{e(provider)}"><input type="hidden" name="key" value="{e(key)}">
-<label>{t("Szenario")}<select name="scenario_id">{opts}<option value="neu">➕ {t("neues Szenario …")}</option></select></label>
-<label>{t("Name (bei neuem Szenario)")}<input name="name"></label>
-<label>{t("Variante")}<input name="variant" value="A" size="4"></label>
-<label>{t("Menge")} ({e(hint)})<input name="quantity" value="1" size="8"></label>
-<label>{t("Wachstum %/Monat (leer = Szenario-Standard)")}<input name="growth_pct" size="5"></label>
-<label>{t("Notiz")}<input name="note" size="30"></label><button class="primary">{t("Hinzufügen")}</button></form>"""]
+<label>{t("Szenario")}<select name="scenario_id"{bad_scen}>{opts}<option value="neu"{" selected" if chosen == "neu" else ""}>➕ {t("neues Szenario …")}</option></select></label>
+<label>{t("Name (bei neuem Szenario)")}<input {_field("name", "", errors, form)}></label>
+<label>{t("Variante")}<input {_field("variant", "A", errors, form)} size="4"></label>
+<label>{t("Menge")} ({e(hint)})<input {_field("quantity", "1", errors, form)} size="8"></label>
+<label>{t("Wachstum %/Monat (leer = Szenario-Standard)")}<input {_field("growth_pct", "", errors, form)} size="5"></label>
+<label>{t("Notiz")}<input {_field("note", "", errors, form)} size="30"></label><button class="primary">{t("Hinzufügen")}</button></form>"""]
     return layout(t("Zu Szenario hinzufügen"), "".join(body), "szenarien", config.BASE_PATH)
 
 
@@ -645,11 +672,12 @@ def export_scenario_csv(db: Database, sid: int) -> bytes:
 
 def status_json(db: Database) -> bytes:
     with db.connect() as con:
-        started = {r[0]: r[1] for r in con.execute(
-            "SELECT provider, MAX(started_at) FROM fetch_runs WHERE status='running' GROUP BY provider")}
+        runs = {r["provider"]: r for r in con.execute(
+            "SELECT provider, started_at, scope_no, scope_total FROM fetch_runs WHERE status='running' ORDER BY id")}
     return json.dumps({"providers": {p["name"]: {"label": p["label"], "running": p["running"], "count": p["count"],
                                                  "last_ok": p["last_ok"], "review": p["review"],
-                                                 "started_at": started.get(p["name"]) if p["running"] else None}
+                                                 **{k: runs[p["name"]][k] if p["running"] and p["name"] in runs else None
+                                                    for k in ("started_at", "scope_no", "scope_total")}}
                                      for p in provider_overview(db)}}).encode()
 
 
